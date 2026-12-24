@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 	"app/internal/tokens"
 
 	"github.com/bwees/gusset"
+	"github.com/google/uuid"
 )
 
 type SharesService struct {
@@ -108,6 +110,11 @@ func (s *SharesService) Owned(ownerID, shareID string) (*models.Share, error) {
 }
 
 func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models.Share, error) {
+	share := newShare(ownerID, dto)
+	return share, s.shares.Create(share)
+}
+
+func newShare(ownerID string, dto dtos.CreateShareDto) *models.Share {
 	title := strings.TrimSpace(dto.Title)
 	if title == "" {
 		title = "Untitled"
@@ -140,10 +147,7 @@ func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models
 		share.UnlockToken = tokens.Unlock()
 	}
 
-	if err := s.shares.Create(share); err != nil {
-		return nil, err
-	}
-	return share, nil
+	return share
 }
 
 func (s *SharesService) Update(ownerID, shareID string, dto dtos.UpdateShareDto) (*models.Share, error) {
@@ -421,42 +425,59 @@ func (s *SharesService) RemainingQuota(share *models.Share) (int64, error) {
 	return 0, nil
 }
 
-func (s *SharesService) Reserve(p *models.PendingUpload) error {
-	p.ID = uuidString()
-	return s.shares.CreatePendingUpload(p)
+func (s *SharesService) Reserve(upload *models.PendingUpload) error {
+	return s.shares.CreatePendingUpload(upload)
 }
 
-func (s *SharesService) ReserveWithID(p *models.PendingUpload) error {
-	return s.shares.CreatePendingUpload(p)
+// CancelUpload also runs for an upload that is saved, if the process stopped
+// immediately after that. The reservation is then already gone.
+func (s *SharesService) CancelUpload(_ context.Context, upload models.PendingUpload) error {
+	return s.shares.DeletePendingUpload(upload.ID)
 }
 
-func (s *SharesService) Pending(id string) (*models.PendingUpload, error) {
-	return s.shares.GetPendingUpload(id)
-}
-
-func (s *SharesService) ReleasePending(id string) error {
-	return s.shares.DeletePendingUpload(id)
-}
-
-// ShareForPending resolves the Share a finished upload belongs to, creating it
-// for a drop that started without one so that a Share only ever exists once a
-// file has actually arrived.
-//
-// Creating here is safe without locking because tus delivers completions on a
-// single goroutine: two files of one drop can never both find the Share missing.
-func (s *SharesService) ShareForPending(p *models.PendingUpload) (*models.Share, error) {
-	if p.ShareID != "" {
-		return s.shares.Get(p.ShareID)
+// SaveUpload moves a complete upload into its Share. It can run again for the same
+// upload, and at the same time for two files of one drop.
+func (s *SharesService) SaveUpload(ctx context.Context, upload models.PendingUpload, path string) error {
+	var created *models.Share
+	if upload.ShareID == "" {
+		created = shareOfDrop(upload)
+		upload.ShareID = created.ID
+	} else if share, err := s.shares.Get(upload.ShareID); err != nil {
+		return err
+	} else if share == nil {
+		return errors.Join(ErrShareNotFound, s.CancelUpload(ctx, upload))
 	}
 
-	share, err := s.shares.ShareForUploadSession(p.UploadSessionID)
-	if err != nil || share != nil {
-		return share, err
-	}
-	return s.Create(p.OwnerID, dtos.CreateShareDto{
-		Title: p.NewShareTitle,
-		Mode:  models.ShareModeSend,
+	return s.shares.SaveFile(created, fileOf(upload), func() error {
+		return s.storage.Commit(path, upload.ShareID, upload.ID)
 	})
+}
+
+// SaveStored records a file whose blob is already in its Share.
+func (s *SharesService) SaveStored(upload models.PendingUpload) error {
+	return s.shares.SaveFile(nil, fileOf(upload), func() error { return nil })
+}
+
+// shareOfDrop is the Share for files that started without one, so that a Share only
+// ever exists once a file has actually arrived. Each file of a drop gets the same
+// ID, so the primary key permits only one Share.
+func shareOfDrop(upload models.PendingUpload) *models.Share {
+	share := newShare(upload.OwnerID, dtos.CreateShareDto{Title: upload.NewShareTitle, Mode: models.ShareModeSend})
+	share.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(upload.OwnerID+"/"+upload.UploadSessionID)).String()
+	return share
+}
+
+func fileOf(upload models.PendingUpload) *models.ShareFile {
+	return &models.ShareFile{
+		ID:              upload.ID,
+		ShareID:         upload.ShareID,
+		Name:            upload.Name,
+		Size:            upload.DeclaredSize,
+		ContentType:     upload.ContentType,
+		ByOwner:         upload.ByOwner,
+		UploaderLabel:   upload.UploaderLabel,
+		UploadSessionID: upload.UploadSessionID,
+	}
 }
 
 // ShareForUploadSession is how a client learns which Share its drop created.
@@ -469,27 +490,6 @@ func (s *SharesService) ShareForUploadSession(ownerID, sessionID string) (*model
 		return nil, ErrShareNotFound
 	}
 	return share, nil
-}
-
-// Commit turns a finished upload into a file in the Share and releases its
-// reservation.
-func (s *SharesService) Commit(p *models.PendingUpload, shareID, name string, size int64, contentType string) (*models.ShareFile, error) {
-	file := &models.ShareFile{
-		ShareID:         shareID,
-		Name:            name,
-		Size:            size,
-		ContentType:     contentType,
-		ByOwner:         p.ByOwner,
-		UploaderLabel:   p.UploaderLabel,
-		UploadSessionID: p.UploadSessionID,
-	}
-	if err := s.shares.CreateFile(file); err != nil {
-		return nil, err
-	}
-	if err := s.shares.DeletePendingUpload(p.ID); err != nil {
-		return nil, err
-	}
-	return file, nil
 }
 
 func (s *SharesService) File(shareID, fileID string) (*models.ShareFile, error) {

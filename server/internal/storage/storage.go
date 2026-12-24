@@ -7,10 +7,18 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 
 	"app/internal/config"
+)
+
+const (
+	// oldPartsDir has uploads from before dropla used gusset. They cannot continue.
+	oldPartsDir = "incoming"
+
+	blobPermissions = 0o644
 )
 
 type Storage struct {
@@ -20,8 +28,11 @@ type Storage struct {
 func New(c config.Config) *Storage { return &Storage{root: c.UploadDir} }
 
 func (s *Storage) OnStart(context.Context) error {
-	if err := os.MkdirAll(s.TusDir(), 0o755); err != nil {
+	if err := os.MkdirAll(s.root, 0o755); err != nil {
 		return fmt.Errorf("create upload dir: %w", err)
+	}
+	if err := os.RemoveAll(filepath.Join(s.root, oldPartsDir)); err != nil {
+		slog.Warn("could not remove the unfinished uploads of an older version", "error", err)
 	}
 	return nil
 }
@@ -37,17 +48,15 @@ func (s *Storage) Path(shareID, fileID string) string {
 	return filepath.Join(s.ShareDir(shareID), fileID)
 }
 
-// TusDir holds in-progress uploads. Kept separate from committed blobs so the
-// abandoned-upload sweep never has to distinguish them by name.
-func (s *Storage) TusDir() string {
-	return filepath.Join(s.root, "incoming")
-}
-
 // Commit moves a completed upload into its Share. A rename is attempted first
 // since it is atomic within a filesystem, falling back to a copy when the upload
 // directory spans devices.
 func (s *Storage) Commit(src, shareID, fileID string) error {
 	if err := os.MkdirAll(s.ShareDir(shareID), 0o755); err != nil {
+		return err
+	}
+
+	if err := os.Chmod(src, blobPermissions); err != nil {
 		return err
 	}
 
@@ -62,7 +71,7 @@ func (s *Storage) Commit(src, shareID, fileID string) error {
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, blobPermissions)
 	if err != nil {
 		return err
 	}
@@ -87,7 +96,7 @@ func (s *Storage) Write(shareID, fileID string, r io.Reader) (int64, error) {
 	}
 
 	dst := s.Path(shareID, fileID)
-	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, blobPermissions)
 	if err != nil {
 		return 0, err
 	}

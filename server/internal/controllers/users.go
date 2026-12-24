@@ -122,13 +122,14 @@ func (c *TokensController) list(_ context.Context, in userInput) ([]dtos.AccessT
 
 type createTokenInput struct {
 	dtos.CreateAccessTokenDto
-	User CurrentUser
+	User   CurrentUser
+	Origin Origin
 }
 
 // The response carries the only readable copy of the secret, inlined into a
 // runnable command. Nothing re-displays it afterwards.
 func (c *TokensController) create(_ context.Context, in createTokenInput) (*dtos.AccessTokenCreatedDto, error) {
-	return c.svc.CreateAccessToken(in.User.ID, in.Name)
+	return c.svc.CreateAccessToken(in.User.ID, in.Name, in.Origin.String())
 }
 
 func (c *TokensController) delete(_ context.Context, in byID) (gusset.None, error) {

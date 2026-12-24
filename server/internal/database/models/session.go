@@ -1,14 +1,38 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"github.com/bwees/gusset/session"
+)
+
+const (
+	SessionLifetime = 30 * 24 * time.Hour
+
+	sessionTable = "session"
+)
 
 type Session struct {
-	TokenHash string    `gorm:"primaryKey" json:"-"`
-	UserID    string    `gorm:"index;not null" json:"userId"`
-	ExpiresAt time.Time `gorm:"not null" json:"expiresAt"`
+	session.Fields
+	UserID string
+	User   *User
+	// ExpiresAt is for a version of dropla without StartedAt, which still reads
+	// this table after a rollback.
+	ExpiresAt time.Time
 }
 
-func (Session) TableName() string { return "session" }
+func (Session) TableName() string { return sessionTable }
+
+// SessionTable is Session for the migration, because session.Fields has no keys.
+type SessionTable struct {
+	TokenHash string    `gorm:"primaryKey"`
+	UserID    string    `gorm:"index;not null"`
+	ExpiresAt time.Time `gorm:"not null"`
+	StartedAt *time.Time
+	UsedAt    *time.Time
+}
+
+func (SessionTable) TableName() string { return sessionTable }
 
 // AccessToken authorises CLI uploads. Kept separate from the password so a
 // leaked script credential can be revoked on its own — changing a password drops

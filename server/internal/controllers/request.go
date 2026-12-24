@@ -3,26 +3,30 @@ package controllers
 import (
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/bwees/gusset/web"
 )
 
 const (
 	sessionCookieName      = "session"
 	unlockCookieNamePrefix = "dropla_s_"
+
+	unlockLifetime = 24 * time.Hour
+	expired        = -1
 )
 
 // Origin is the address that the browser of the visitor shows.
 //
-// It uses the forwarded headers of each proxy, and not only of a trusted one: an
-// instance has no setting for its proxies, and a client that sends a wrong value
+// It uses the forwarded headers of each proxy, and not only of a trusted one: most
+// instances have no list of their proxies, and a client that sends a wrong value
 // changes only its own response.
 type Origin struct {
 	Host   string
 	Secure bool
 }
 
-// originOf prefers the forwarded host because the tus handler is configured to
-// respect forwarded headers, and the two must agree on which origin a request
-// arrived through or uploads would be split on one path and not the other.
+// originOf prefers the forwarded host, because a proxy can change the direct one.
 func originOf(r *http.Request) Origin {
 	origin := Origin{
 		Host:   r.Host,
@@ -47,20 +51,21 @@ func (c Cookies) Value(name string) string {
 	return ""
 }
 
-func (o Origin) cookie(name, value string, maxAge int) *http.Cookie {
-	return &http.Cookie{
-		Name:     name,
-		Value:    value,
-		Path:     "/",
-		HttpOnly: true,
-		Secure:   o.Secure,
-		SameSite: http.SameSiteLaxMode,
-		MaxAge:   maxAge,
+func (o Origin) String() string {
+	if o.Secure {
+		return "https://" + o.Host
 	}
+	return "http://" + o.Host
 }
 
-func (o Origin) sessionCookie(token string, maxAge int) *http.Cookie {
-	return o.cookie(sessionCookieName, token, maxAge)
+func (o Origin) cookie(name, value string, lifetime time.Duration) *http.Cookie {
+	cookie := web.NewCookie(name, value, lifetime)
+	cookie.Secure = o.Secure
+	return cookie
+}
+
+func (o Origin) sessionCookie(token string, lifetime time.Duration) *http.Cookie {
+	return o.cookie(sessionCookieName, token, lifetime)
 }
 
 // shareUnlockCookie remembers that a visitor entered a Share's password.
@@ -70,8 +75,8 @@ func (o Origin) sessionCookie(token string, maxAge int) *http.Cookie {
 // — rotation revokes URLs, a password change revokes unlocks, and the two are
 // deliberately independent levers. Path=/ is required because Share metadata
 // lives under /api/s/ while downloads live under /s/.
-func (o Origin) shareUnlockCookie(shareID, unlockToken string, maxAge int) *http.Cookie {
-	return o.cookie(unlockCookieNamePrefix+shareID, unlockToken, maxAge)
+func (o Origin) shareUnlockCookie(shareID, unlockToken string) *http.Cookie {
+	return o.cookie(unlockCookieNamePrefix+shareID, unlockToken, unlockLifetime)
 }
 
 func (c Cookies) unlockToken(shareID string) string { return c.Value(unlockCookieNamePrefix + shareID) }

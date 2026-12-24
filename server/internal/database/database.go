@@ -24,8 +24,9 @@ func Open(c config.Config) (*gorm.DB, error) {
 	}
 
 	// WAL matters here: uploads, downloads and the cleanup sweeps all touch the
-	// database concurrently, and the default journal mode serialises them.
-	dsn := filepath.Join(c.DatabaseDir, "dropla.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)"
+	// database concurrently, and the default journal mode serialises them. A
+	// transaction that reads first and then writes needs the immediate lock.
+	dsn := filepath.Join(c.DatabaseDir, "dropla.db") + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
 
 	// A missing row is a normal outcome throughout the repository layer, which
 	// maps it to a nil result, so GORM must not log it as an error.
@@ -46,12 +47,34 @@ type Tables struct{ db *gorm.DB }
 func NewTables(db *gorm.DB) *Tables { return &Tables{db: db} }
 
 func (t *Tables) Migrate(ctx context.Context) error {
-	return t.db.WithContext(ctx).AutoMigrate(
+	db := t.db.WithContext(ctx)
+	err := db.AutoMigrate(
 		&models.User{},
-		&models.Session{},
+		&models.SessionTable{},
 		&models.AccessToken{},
 		&models.Share{},
 		&models.ShareFile{},
 		&models.PendingUpload{},
 	)
+	if err != nil {
+		return err
+	}
+	return completeSessions(db)
+}
+
+// completeSessions fills the times of the sessions from a version that stored only
+// their end, so that nobody must sign in again.
+func completeSessions(db *gorm.DB) error {
+	var old []models.SessionTable
+	if err := db.Find(&old, "started_at IS NULL OR used_at IS NULL").Error; err != nil {
+		return err
+	}
+	for _, s := range old {
+		started := s.ExpiresAt.Add(-models.SessionLifetime)
+		s.StartedAt, s.UsedAt = &started, &started
+		if err := db.Save(&s).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }

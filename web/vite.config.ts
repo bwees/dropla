@@ -8,11 +8,8 @@ export default defineConfig({
 	plugins: [tailwindcss(), sveltekit()],
 	server: {
 		proxy: {
-			// tus builds the absolute upload URL it returns in Location from the Host
-			// header, so changeOrigin must stay false: rewriting Host to the Go server
-			// would make that URL point at :3000 and the browser's follow-up PATCH
-			// would be cross-origin. Keeping the original Host means the URL comes
-			// back pointing at this dev server, which proxies it correctly.
+			// changeOrigin must stay false: the server compares the Origin header of a
+			// change with Host, and refuses it if they are different.
 			'/api': {
 				target: apiTarget,
 				ws: true,

@@ -2,21 +2,20 @@
 package config
 
 import (
-	"errors"
-	"fmt"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
 
+	"github.com/bwees/gusset/uploads"
 	"github.com/bwees/gusset/web"
 )
 
 type Config struct {
-	Port          string   `env:"PORT" envDefault:"3000"`
-	WebStaticPath string   `env:"WEB_STATIC_PATH"`
-	WebOrigins    []string `env:"WEB_ORIGINS"`
+	Web           web.Config `envPrefix:"WEB_"`
+	WebStaticPath string     `env:"WEB_STATIC_PATH"`
 
 	// DatabaseDir and UploadDir are separate settings by design: blobs are bulk data
 	// and must be able to live on different storage from the database.
@@ -32,10 +31,10 @@ type Config struct {
 	// DefaultUserQuotaBytes is the per-account budget when a user has no override.
 	// Zero means unlimited, which is the shipped default so a fresh single-user
 	// install is not surprised by a ceiling.
-	DefaultUserQuotaBytes int64 `env:"DEFAULT_USER_QUOTA_BYTES" envDefault:"0"`
+	DefaultUserQuotaBytes int64 `env:"DEFAULT_USER_QUOTA_BYTES" envDefault:"0" minimum:"0"`
 
 	// MaxUploadBytes caps a single file, independent of quotas. Zero means no limit.
-	MaxUploadBytes int64 `env:"MAX_UPLOAD_BYTES" envDefault:"0"`
+	MaxUploadBytes int64 `env:"MAX_UPLOAD_BYTES" envDefault:"0" minimum:"0"`
 
 	// PublicMaxRequestBytes is the largest request body the public origin accepts,
 	// for deployments where a proxy imposes a limit of its own: Cloudflare rejects
@@ -49,50 +48,33 @@ type Config struct {
 	// Set it below the proxy's own limit rather than equal to it: a proxy counts the
 	// whole request, so a body sized exactly to the documented ceiling can still be
 	// refused.
-	PublicMaxRequestBytes int64 `env:"PUBLIC_MAX_REQUEST_BYTES" envDefault:"0"`
+	PublicMaxRequestBytes int64 `env:"PUBLIC_MAX_REQUEST_BYTES" envDefault:"0" minimum:"0"`
 
 	// ShareGracePeriod is how long blobs survive after a Share expires. Expiry
 	// closes the public link; deletion of the data happens only after this window,
 	// so an Upload Box that lapses before its Owner collects does not eat the files.
-	ShareGracePeriod time.Duration `env:"SHARE_GRACE_PERIOD" envDefault:"168h"`
+	ShareGracePeriod time.Duration `env:"SHARE_GRACE_PERIOD" envDefault:"168h" minimum:"1s"`
 
 	// AbandonedUploadAfter must comfortably exceed any legitimate pause-and-resume.
-	AbandonedUploadAfter time.Duration `env:"ABANDONED_UPLOAD_AFTER" envDefault:"48h"`
+	AbandonedUploadAfter time.Duration `env:"ABANDONED_UPLOAD_AFTER" envDefault:"48h" minimum:"1s"`
 
-	SweepInterval time.Duration `env:"SWEEP_INTERVAL" envDefault:"1h"`
+	SweepInterval time.Duration `env:"SWEEP_INTERVAL" envDefault:"1h" minimum:"1s"`
 }
 
-func (c Config) Validate() error {
-	var errs []error
-	for name, value := range map[string]int64{
-		"DEFAULT_USER_QUOTA_BYTES": c.DefaultUserQuotaBytes,
-		"MAX_UPLOAD_BYTES":         c.MaxUploadBytes,
-		"PUBLIC_MAX_REQUEST_BYTES": c.PublicMaxRequestBytes,
-	} {
-		if value < 0 {
-			errs = append(errs, fmt.Errorf("%s must not be below zero", name))
-		}
-	}
-	for name, value := range map[string]time.Duration{
-		"SHARE_GRACE_PERIOD":     c.ShareGracePeriod,
-		"ABANDONED_UPLOAD_AFTER": c.AbandonedUploadAfter,
-		"SWEEP_INTERVAL":         c.SweepInterval,
-	} {
-		if value <= 0 {
-			errs = append(errs, fmt.Errorf("%s must be above zero", name))
-		}
-	}
-	return errors.Join(errs...)
+// Uploads keeps unfinished uploads beside the blobs, so that a complete one moves
+// with a rename.
+func (c Config) Uploads() uploads.Config {
+	return uploads.Config{Dir: filepath.Join(c.UploadDir, "parts"), Keep: c.AbandonedUploadAfter}
 }
 
-// Web permits pages of the public origin, because a proxy that changes the Host
-// header hides that such a page and the API have the same origin.
-func (c Config) Web() web.Config {
-	origins := slices.Clone(c.WebOrigins)
-	if public := c.PublicBaseURL.origin(); public != "" {
-		origins = append(origins, public)
+// PublicWeb permits pages of the public origin, because a proxy that changes the
+// Host header hides that such a page and the API have the same origin.
+func (c Config) PublicWeb() web.Config {
+	out := c.Web
+	if origin := c.PublicBaseURL.origin(); origin != "" {
+		out.Origins = append(slices.Clone(out.Origins), origin)
 	}
-	return web.Config{Address: ":" + c.Port, Origins: origins}
+	return out
 }
 
 // BaseURL is an address without a slash at the end, or empty.
@@ -109,18 +91,16 @@ func (u BaseURL) Host() string {
 	if err != nil {
 		return ""
 	}
-	return strings.ToLower(parsed.Host)
+	return parsed.Host
 }
 
-// origin has the form that a browser sends. It is empty for a host that is not in
-// that form, because an origin that no browser sends stops the startup.
+// origin is empty for an address that no browser sends, because gusset does not
+// start with such an origin.
 func (u BaseURL) origin() string {
-	scheme, _, _ := strings.Cut(strings.ToLower(string(u)), "://")
-	defaultPort, known := map[string]string{"http": ":80", "https": ":443"}[scheme]
-	host := strings.TrimSuffix(u.Host(), defaultPort)
+	parsed, err := url.Parse(string(u))
 	notASCII := func(r rune) bool { return r > unicode.MaxASCII }
-	if !known || host == "" || strings.ContainsFunc(host, notASCII) {
+	if err != nil || parsed.Scheme != "http" && parsed.Scheme != "https" || parsed.Host == "" || strings.ContainsFunc(parsed.Host, notASCII) {
 		return ""
 	}
-	return scheme + "://" + host
+	return parsed.Scheme + "://" + parsed.Host
 }

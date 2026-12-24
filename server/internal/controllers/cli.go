@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -234,72 +235,61 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 		body = io.LimitReader(r.Body, limit+1)
 	}
 
-	pending := &models.PendingUpload{
+	pending := models.PendingUpload{
 		ID:              uuid.NewString(),
 		OwnerID:         share.OwnerID,
 		ShareID:         share.ID,
 		DeclaredSize:    declared,
 		UploadSessionID: uuid.NewString(),
 		ByOwner:         byOwner,
-		UploaderLabel:   truncate(r.Header.Get("Dropla-Uploader"), 120),
+		UploaderLabel:   truncate(r.Header.Get("Dropla-Uploader"), maxUploaderLabel),
 		Name:            name,
+		ContentType:     r.Header.Get("Content-Type"),
 	}
-	if err := c.shares.ReserveWithID(pending); err != nil {
+	if err := c.shares.Reserve(&pending); err != nil {
 		c.fail(w, r, http.StatusInternalServerError, "could not reserve upload")
 		return false
 	}
 
-	fileID := uuid.NewString()
-	written, err := c.storage.Write(share.ID, fileID, body)
+	written, err := c.storage.Write(share.ID, pending.ID, body)
 	if err != nil {
-		_ = c.shares.ReleasePending(pending.ID)
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusInternalServerError, "upload failed: "+err.Error())
 		return false
 	}
 
 	if limit >= 0 && written > limit {
-		_ = c.storage.Remove(share.ID, fileID)
-		_ = c.shares.ReleasePending(pending.ID)
+		_ = c.storage.Remove(share.ID, pending.ID)
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusRequestEntityTooLarge,
 			"upload refused: it would exceed the available space")
 		return false
 	}
 
-	file, err := c.shares.Commit(pending, share.ID, name, written, r.Header.Get("Content-Type"))
-	if err != nil {
-		_ = c.storage.Remove(share.ID, fileID)
+	pending.DeclaredSize = written
+	if err := c.shares.SaveStored(pending); err != nil {
+		_ = c.storage.Remove(share.ID, pending.ID)
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusInternalServerError, err.Error())
 		return false
-	}
-
-	// Commit generated its own id; move the blob to match it.
-	if file.ID != fileID {
-		_ = c.storage.Commit(c.storage.Path(share.ID, fileID), share.ID, file.ID)
 	}
 
 	if !byOwner && share.Mode == models.ShareModeUploadBox {
 		c.shares.NotifyArrival(r.Context(), share, 1, pending.UploaderLabel)
 	}
 
-	c.respond(w, r, share, file, written)
+	c.respond(w, r, share, pending.ID, written)
 	return true
 }
 
-func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *models.Share, file *models.ShareFile, size int64) {
-	base := string(c.config.PublicBaseURL)
-	if base == "" {
-		// A shell has no window.location for the server to defer to, so fall back
-		// to the origin the request actually arrived on.
-		scheme := "http"
-		if originOf(r).Secure {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
-	}
+func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *models.Share, fileID string, size int64) {
+	// A shell has no window.location for the server to defer to, so fall back to
+	// the origin the request actually arrived on.
+	base := cmp.Or(string(c.config.PublicBaseURL), originOf(r).String())
 
 	out := dtos.CliUploadResultDto{
 		ShareID:   share.ID,
-		FileID:    file.ID,
+		FileID:    fileID,
 		URL:       base + "/s/" + share.AccessToken,
 		ManageURL: base + "/shares/" + share.ID,
 		Size:      size,

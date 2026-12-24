@@ -11,8 +11,6 @@ import (
 	"github.com/bwees/gusset/web"
 )
 
-const unlockCookieMaxAge = 24 * 60 * 60
-
 type PublicController struct {
 	svc *services.SharesService
 }
@@ -64,7 +62,7 @@ func (c *PublicController) unlock(_ context.Context, in unlockInput) (web.Respon
 		return out, err
 	}
 
-	out.Cookies = []*http.Cookie{in.Origin.shareUnlockCookie(share.ID, unlockToken, unlockCookieMaxAge)}
+	out.Cookies = []*http.Cookie{in.Origin.shareUnlockCookie(share.ID, unlockToken)}
 	out.Body, err = c.publicDto(share, true)
 	return out, err
 }

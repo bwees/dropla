@@ -357,6 +357,28 @@ export function updateShare(id: string, updateShareInput?: UpdateShareInput, opt
         body: updateShareInput
     })));
 }
+export function downloadShareZip(id: string, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: Blob;
+    } | {
+        status: number;
+        data: Problem;
+    }>(`/api/shares/${encodeURIComponent(id)}/all.zip`, {
+        ...opts
+    }));
+}
+export function downloadShareFile(id: string, fileId: string, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: Blob;
+    } | {
+        status: number;
+        data: Problem;
+    }>(`/api/shares/${encodeURIComponent(id)}/f/${encodeURIComponent(fileId)}`, {
+        ...opts
+    }));
+}
 export function deleteShareFile(id: string, fileId: string, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 204;
@@ -506,4 +528,15 @@ export function setUserQuota(id: string, setQuotaInput: SetQuotaInput, opts?: Oa
         method: "PATCH",
         body: setQuotaInput
     })));
+}
+export function downloadPublicZip(token: string, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: Blob;
+    } | {
+        status: number;
+        data: Problem;
+    }>(`/s/${encodeURIComponent(token)}/all.zip`, {
+        ...opts
+    }));
 }

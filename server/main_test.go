@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -56,13 +55,24 @@ func (i instance) send(client *gussettest.Client, method, path, body string, hea
 	return client.Send(r)
 }
 
+func (i instance) signIn(username, password string) *gussettest.Client {
+	i.t.Helper()
+	browser := i.Visitor()
+	browser.Post[dtos.UserDto]("/auth/login", dtos.LoginDto{Username: username, Password: password})
+	return browser
+}
+
 func (i instance) box() dtos.ShareDto {
 	return i.owner.Post[dtos.ShareDto]("/shares/", dtos.CreateShareDto{Title: "Bids", Mode: models.ShareModeUploadBox})
 }
 
+func (i instance) token() dtos.AccessTokenCreatedDto {
+	return i.owner.Post[dtos.AccessTokenCreatedDto]("/tokens/", dtos.CreateAccessTokenDto{Name: "cli"})
+}
+
 func (i instance) upload(name, body string) dtos.CliUploadResultDto {
 	i.t.Helper()
-	token := i.owner.Post[dtos.AccessTokenCreatedDto]("/tokens/", dtos.CreateAccessTokenDto{Name: "cli"}).Token
+	token := i.token().Token
 	w := i.send(i.Visitor(), "PUT", "/api/cli/upload?name="+name, body, "Authorization", "Bearer "+token)
 	if w.Code != http.StatusCreated {
 		i.t.Fatalf("upload answers %d %s", w.Code, w.Body)
@@ -105,53 +115,114 @@ func TestAFileFromTheShellReachesAVisitor(t *testing.T) {
 
 func TestATokenOfTheCommandLineIsNotASession(t *testing.T) {
 	a := start(t)
-	token := a.owner.Post[dtos.AccessTokenCreatedDto]("/tokens/", dtos.CreateAccessTokenDto{Name: "cli"}).Token
-	a.Visitor().With("Authorization", "Bearer "+token).Fails("unauthorized", "GET", "/shares/", nil)
+	a.Visitor().With("Authorization", "Bearer "+a.token().Token).Fails("unauthorized", "GET", "/shares/", nil)
 }
 
 func TestOnlyAnAdministratorSeesUsers(t *testing.T) {
 	a := start(t)
 	a.owner.Post[dtos.UserDto]("/users/", dtos.CreateUserDto{Username: "bob", Password: password})
-	bob := a.Visitor()
-	bob.Post[dtos.UserDto]("/auth/login", dtos.LoginDto{Username: "bob", Password: password})
+	bob := a.signIn("bob", password)
 	bob.Fails("permission_missing", "GET", "/users/", nil)
 	bob.Post[gusset.None]("/auth/logout", nil)
 	bob.Fails("unauthorized", "GET", "/auth/me", nil)
 }
 
-// A resumable upload has no share until it is complete.
-func TestAResumedUploadMakesAShare(t *testing.T) {
+// begin starts an upload in parts, and returns its address.
+func (i instance) begin(client *gussettest.Client, query string, size int) *httptest.ResponseRecorder {
+	return i.send(client, "POST", "/api/uploads?"+query, "", "Tus-Resumable", "1.0.0", "Upload-Length", strconv.Itoa(size))
+}
+
+func (i instance) part(client *gussettest.Client, address string, offset int, bytes string) int {
+	return i.send(client, "PATCH", address, bytes, "Tus-Resumable", "1.0.0",
+		"Upload-Offset", strconv.Itoa(offset), "Content-Type", "application/offset+octet-stream").Code
+}
+
+func TestAnUploadContinuesAfterARestart(t *testing.T) {
+	database, blobs := t.TempDir(), t.TempDir()
+	keep := func(c *config.Config) { c.DatabaseDir, c.UploadDir = database, blobs }
+	const half = len(content) / 2
+	var address string
+
+	t.Run("first process", func(t *testing.T) {
+		a := start(t, keep)
+		// A kill can leave the reservation of a request that cannot continue.
+		interrupted := models.PendingUpload{ID: "cli", OwnerID: a.owner.Get[dtos.UserDto]("/auth/me", nil).ID, DeclaredSize: 1}
+		if err := a.Get[*services.SharesService]().Reserve(&interrupted); err != nil {
+			t.Fatal(err)
+		}
+		address = a.begin(a.owner, "name=a.txt&type=text/plain&title=Plans&session=s1", len(content)).Header().Get("Location")
+		if got := a.part(a.owner, address, 0, content[:half]); got != http.StatusNoContent {
+			t.Fatalf("the first part answers %d", got)
+		}
+		a.owner.Fails("share_not_found", "GET", "/upload-sessions/s1/share", nil)
+	})
+
+	a := instance{App: gussettest.New(t, New, gussettest.Options[config.Config]{Config: keep}), t: t}
+	a.owner = a.signIn("ann", password)
+	owner := a.owner.Get[dtos.UserDto]("/auth/me", nil).ID
+	if used, err := a.Get[*repositories.SharesRepository]().OwnerUsage(owner); err != nil || used != int64(len(content)) {
+		t.Errorf("after the restart, %d bytes are reserved, %v", used, err)
+	}
+	if got := a.part(a.owner, address, half, content[half:]); got != http.StatusNoContent {
+		t.Fatalf("the last part answers %d", got)
+	}
+	share := a.owner.Get[dtos.ShareDto]("/upload-sessions/s1/share", nil)
+	if share.Title != "Plans" || len(share.Files) != 1 || share.Files[0].Name != "a.txt" || share.Files[0].ContentType != "text/plain" {
+		t.Fatalf("the upload made the share %+v", share)
+	}
+	if w := a.owner.Root().Do("GET", share.Files[0].DownloadPath, nil); w.Body.String() != content {
+		t.Errorf("the file has the content %q", w.Body)
+	}
+}
+
+func TestWhoCanStartAnUpload(t *testing.T) {
+	a := start(t, func(c *config.Config) { c.MaxUploadBytes = 10 })
+	secret := "open sesame"
+	locked := a.owner.Post[dtos.ShareDto]("/shares/", dtos.CreateShareDto{Mode: models.ShareModeUploadBox, Password: &secret})
+	send := a.owner.Post[dtos.ShareDto]("/shares/", dtos.CreateShareDto{Mode: models.ShareModeSend})
+	guest := a.Visitor()
+	guest.Post[dtos.PublicShareDto]("/s/"+token(locked)+"/unlock", dtos.UnlockDto{Password: secret})
+
+	for name, c := range map[string]struct {
+		client *gussettest.Client
+		query  string
+		size   int
+		want   int
+	}{
+		"a visitor without a link":        {a.Visitor(), "", 5, http.StatusUnauthorized},
+		"a visitor of a send share":       {a.Visitor(), "&share=" + token(send), 5, http.StatusForbidden},
+		"the owner of a send share":       {a.owner, "&share=" + token(send), 5, http.StatusCreated},
+		"a visitor without the password":  {a.Visitor(), "&share=" + token(locked), 5, http.StatusUnauthorized},
+		"a visitor with the password":     {guest, "&share=" + token(locked), 5, http.StatusCreated},
+		"a file that is larger than ever": {a.owner, "", 11, http.StatusRequestEntityTooLarge},
+	} {
+		if got := a.begin(c.client, "name=a.txt&session=s"+c.query, c.size); got.Code != c.want {
+			t.Errorf("%s gets %d %s, want %d", name, got.Code, got.Body, c.want)
+		}
+	}
+}
+
+func token(share dtos.ShareDto) string { return strings.TrimPrefix(share.Path, "/s/") }
+
+func TestHeadDoesNotCountAsADownload(t *testing.T) {
 	a := start(t)
-	const half = (len(content) + 1) / 2
-	var metadata []string
-	for name, value := range map[string]string{"filename": "a.txt", "newShareTitle": "Plans", "uploadSessionId": "s1"} {
-		metadata = append(metadata, name+" "+base64.StdEncoding.EncodeToString([]byte(value)))
-	}
-	created := a.send(a.owner, "POST", "/api/uploads/", "", "Tus-Resumable", "1.0.0", "Upload-Length", strconv.Itoa(len(content)),
-		"Upload-Metadata", strings.Join(metadata, ","))
-	if created.Code != http.StatusCreated {
-		t.Fatalf("the creation answers %d %s", created.Code, created.Body)
-	}
-	path := created.Header().Get("Location")
+	uploaded := a.upload("a.txt", content)
+	a.owner.Patch[dtos.ShareDto]("/shares/"+uploaded.ShareID, dtos.UpdateShareDto{MaxDownloads: new(1)})
+	path := a.owner.Get[dtos.ShareDto]("/shares/"+uploaded.ShareID, nil).Path
 
-	for offset := 0; offset < len(content); offset += half {
-		w := a.send(a.Visitor(), "PATCH", path, content[offset:min(offset+half, len(content))], "Tus-Resumable", "1.0.0",
-			"Upload-Offset", strconv.Itoa(offset), "Content-Type", "application/offset+octet-stream")
-		if w.Code != http.StatusNoContent {
-			t.Fatalf("the part at %d answers %d %s", offset, w.Code, w.Body)
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"HEAD", path + "/f/" + uploaded.FileID, http.StatusOK},
+		{"HEAD", path + "/all.zip", http.StatusOK},
+		{"GET", path + "/f/" + uploaded.FileID, http.StatusOK},
+		{"GET", path + "/f/" + uploaded.FileID, http.StatusGone},
+		{"GET", path + "/all.zip", http.StatusGone},
+	} {
+		if w := a.send(a.Visitor(), c.method, c.path, ""); w.Code != c.want {
+			t.Errorf("%s %s answers %d, want %d", c.method, c.path, w.Code, c.want)
 		}
-	}
-
-	var share dtos.ShareDto
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end) && share.TotalBytes == 0; time.Sleep(time.Millisecond) {
-		if w := a.owner.Do("GET", "/upload-sessions/s1/share", nil); w.Code == http.StatusOK {
-			if err := json.Unmarshal(w.Body.Bytes(), &share); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	if share.Title != "Plans" || share.TotalBytes != int64(len(content)) {
-		t.Errorf("the upload made the share %+v", share)
 	}
 }
 
@@ -175,7 +246,7 @@ func TestAFailedNotificationIsOnTheShare(t *testing.T) {
 
 func TestTheSweepRunsAtStartup(t *testing.T) {
 	dir := t.TempDir()
-	keep := func(c *config.Config) { c.DatabaseDir = dir }
+	keepDatabase := func(c *config.Config) { c.DatabaseDir = dir }
 	expired := func(client *gussettest.App) []models.Share {
 		shares, err := client.Get[*repositories.SharesRepository]().SweepableShares(0)
 		if err != nil {
@@ -185,7 +256,7 @@ func TestTheSweepRunsAtStartup(t *testing.T) {
 	}
 
 	t.Run("first process", func(t *testing.T) {
-		a := start(t, keep)
+		a := start(t, keepDatabase)
 		past := time.Now().Add(-365 * 24 * time.Hour)
 		if err := a.Get[*repositories.SharesRepository]().Update(a.box().ID, map[string]any{"expires_at": past}); err != nil {
 			t.Fatal(err)
@@ -196,7 +267,7 @@ func TestTheSweepRunsAtStartup(t *testing.T) {
 	})
 
 	second := gussettest.New(t, New, gussettest.Options[config.Config]{Config: func(c *config.Config) {
-		keep(c)
+		keepDatabase(c)
 		c.UploadDir = t.TempDir()
 	}})
 	second.Settle()
@@ -233,7 +304,7 @@ func TestAHealthCheckAndALinkPreviewGetThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := start(t, func(c *config.Config) { c.WebStaticPath = dir })
-	for _, path := range []string{"/", a.box().Path} {
+	for _, path := range []string{"/", "/login", a.box().Path} {
 		if w := a.send(a.Visitor(), "GET", path, "", "Accept", "*/*"); w.Code != http.StatusOK || w.Body.String() != index {
 			t.Errorf("%s answers %d %s", path, w.Code, w.Body)
 		}
@@ -257,7 +328,5 @@ func TestResetPasswordReadsStdin(t *testing.T) {
 		t.Errorf("the command writes %q, %v", out, err)
 	}
 	a.owner.Fails("unauthorized", "GET", "/auth/me", nil)
-	if _, _, err := a.Get[*services.AuthService]().Login(dtos.LoginDto{Username: "ann", Password: "batterystaple"}); err != nil {
-		t.Error(err)
-	}
+	a.signIn("ann", "batterystaple")
 }

@@ -1,8 +1,9 @@
 package services
 
 import (
+	"cmp"
+	"context"
 	"strings"
-	"time"
 
 	"app/internal/config"
 	"app/internal/database/models"
@@ -10,16 +11,17 @@ import (
 	"app/internal/repositories"
 	"app/internal/tokens"
 
+	"github.com/bwees/gusset"
 	"github.com/bwees/gusset/apperr"
-	"golang.org/x/crypto/bcrypt"
+	"github.com/bwees/gusset/secret"
+	"github.com/bwees/gusset/session"
 )
-
-const SessionDuration = 30 * 24 * time.Hour
 
 type AuthService struct {
 	config   config.Config
 	users    *repositories.UsersRepository
-	sessions *repositories.SessionsRepository
+	devices  *repositories.SessionsRepository
+	sessions *session.Sessions[models.Session]
 	access   *repositories.AccessTokensRepository
 	shares   *repositories.SharesRepository
 }
@@ -27,11 +29,12 @@ type AuthService struct {
 func NewAuthService(
 	c config.Config,
 	users *repositories.UsersRepository,
-	sessions *repositories.SessionsRepository,
+	devices *repositories.SessionsRepository,
+	sessions *session.Sessions[models.Session],
 	access *repositories.AccessTokensRepository,
 	shares *repositories.SharesRepository,
 ) *AuthService {
-	return &AuthService{config: c, users: users, sessions: sessions, access: access, shares: shares}
+	return &AuthService{config: c, users: users, devices: devices, sessions: sessions, access: access, shares: shares}
 }
 
 func (s *AuthService) SetupRequired() (bool, error) {
@@ -65,12 +68,7 @@ func (s *AuthService) createUser(username, password string, isAdmin bool) (*mode
 		return nil, ErrUsernameTaken
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
-		return nil, err
-	}
-
-	user := &models.User{Username: username, PasswordHash: string(hash), IsAdmin: isAdmin}
+	user := &models.User{Username: username, PasswordHash: secret.HashPassword(password), IsAdmin: isAdmin}
 	if err := s.users.Create(user); err != nil {
 		return nil, err
 	}
@@ -88,7 +86,7 @@ func (s *AuthService) DeleteUser(id string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.sessions.DeleteForUser(id); err != nil {
+	if err := s.devices.DeleteForUser(id); err != nil {
 		return nil, err
 	}
 	if err := s.access.DeleteForUser(id); err != nil {
@@ -97,65 +95,29 @@ func (s *AuthService) DeleteUser(id string) ([]string, error) {
 	return shareIDs, s.users.Delete(id)
 }
 
-func (s *AuthService) Login(dto dtos.LoginDto) (*models.User, string, error) {
+func (s *AuthService) Login(ctx context.Context, dto dtos.LoginDto) (*models.User, gusset.Secret, error) {
 	user, err := s.users.GetByUsername(strings.TrimSpace(dto.Username))
 	if err != nil {
 		return nil, "", err
 	}
 	if user == nil {
-		// Hash a throwaway value so a missing username and a wrong password cost
-		// the same time.
-		_, _ = bcrypt.GenerateFromPassword([]byte(dto.Password), bcrypt.DefaultCost)
+		user = &models.User{} // CheckPassword needs the same time without a hash
+	}
+	if !secret.CheckPassword(dto.Password, user.PasswordHash) {
 		return nil, "", ErrInvalidCredentials
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(dto.Password)); err != nil {
-		return nil, "", ErrInvalidCredentials
+	if secret.IsOldPassword(user.PasswordHash) {
+		if err := s.users.UpdatePassword(user.ID, secret.HashPassword(dto.Password)); err != nil {
+			return nil, "", err
+		}
 	}
 
-	token := tokens.Session()
-	session := &models.Session{
-		TokenHash: tokens.Hash(token),
-		UserID:    user.ID,
-		ExpiresAt: time.Now().Add(SessionDuration),
-	}
-	if err := s.sessions.Create(session); err != nil {
-		return nil, "", err
-	}
-	return user, token, nil
+	token, err := s.sessions.Start(ctx, &models.Session{UserID: user.ID})
+	return user, token, err
 }
 
-func (s *AuthService) Logout(token string) error {
-	if token == "" {
-		return nil
-	}
-	return s.sessions.Delete(tokens.Hash(token))
-}
-
-func (s *AuthService) Authenticate(token string) (*models.User, error) {
-	if token == "" {
-		return nil, ErrInvalidCredentials
-	}
-
-	session, err := s.sessions.Get(tokens.Hash(token))
-	if err != nil {
-		return nil, err
-	}
-	if session == nil {
-		return nil, ErrInvalidCredentials
-	}
-	if time.Now().After(session.ExpiresAt) {
-		_ = s.sessions.Delete(session.TokenHash)
-		return nil, ErrInvalidCredentials
-	}
-
-	user, err := s.users.GetByID(session.UserID)
-	if err != nil {
-		return nil, err
-	}
-	if user == nil {
-		return nil, ErrInvalidCredentials
-	}
-	return user, nil
+func (s *AuthService) Logout(ctx context.Context, current *models.Session) error {
+	return s.sessions.End(ctx, current)
 }
 
 // ChangeOwnPassword requires the current password. Like a reset, it drops every
@@ -169,7 +131,7 @@ func (s *AuthService) ChangeOwnPassword(userID string, dto dtos.SetPasswordDto) 
 	if user == nil {
 		return ErrNotFound
 	}
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(dto.CurrentPassword)); err != nil {
+	if !secret.CheckPassword(dto.CurrentPassword, user.PasswordHash) {
 		return ErrInvalidCredentials
 	}
 	return s.setPassword(userID, dto.NewPassword)
@@ -202,14 +164,10 @@ func (s *AuthService) ResetPasswordOf(username, newPassword string) error {
 }
 
 func (s *AuthService) setPassword(userID, password string) error {
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
-	if err != nil {
+	if err := s.users.UpdatePassword(userID, secret.HashPassword(password)); err != nil {
 		return err
 	}
-	if err := s.users.UpdatePassword(userID, string(hash)); err != nil {
-		return err
-	}
-	return s.sessions.DeleteForUser(userID)
+	return s.devices.DeleteForUser(userID)
 }
 
 func (s *AuthService) SetQuota(userID string, quota *int64) error {
@@ -218,29 +176,27 @@ func (s *AuthService) SetQuota(userID string, quota *int64) error {
 
 // CreateAccessToken returns the secret exactly once, inlined into a runnable
 // command. Nothing re-displays it, which is the point of storing only the hash.
-func (s *AuthService) CreateAccessToken(userID, name string) (*dtos.AccessTokenCreatedDto, error) {
-	secret := tokens.Access()
+// The command uses origin when no public address is configured.
+func (s *AuthService) CreateAccessToken(userID, name, origin string) (*dtos.AccessTokenCreatedDto, error) {
+	token := tokens.Access()
 	record := &models.AccessToken{
 		ID:        uuidString(),
 		UserID:    userID,
 		Name:      strings.TrimSpace(name),
-		TokenHash: tokens.Hash(secret),
+		TokenHash: secret.HashToken(token),
 	}
 	if err := s.access.Create(record); err != nil {
 		return nil, err
 	}
 
-	base := string(s.config.PublicBaseURL)
-	if base == "" {
-		base = "http://localhost:" + s.config.Port
-	}
+	base := cmp.Or(string(s.config.PublicBaseURL), origin)
 
 	return &dtos.AccessTokenCreatedDto{
 		ID:    record.ID,
 		Name:  record.Name,
-		Token: secret,
+		Token: token,
 		Command: "curl -T ./file.zip \\\n" +
-			"  -H \"Authorization: Bearer " + secret + "\" \\\n  " +
+			"  -H \"Authorization: Bearer " + token + "\" \\\n  " +
 			base + "/api/cli/upload | jq -r .url",
 	}, nil
 }
@@ -261,12 +217,12 @@ func (s *AuthService) DeleteAccessToken(userID, id string) error {
 }
 
 // AuthenticateAccessToken resolves a CLI bearer token to its owner.
-func (s *AuthService) AuthenticateAccessToken(secret string) (*models.User, error) {
-	if secret == "" {
+func (s *AuthService) AuthenticateAccessToken(token string) (*models.User, error) {
+	if token == "" {
 		return nil, ErrInvalidCredentials
 	}
 
-	record, err := s.access.GetByHash(tokens.Hash(secret))
+	record, err := s.access.GetByHash(secret.HashToken(token))
 	if err != nil {
 		return nil, err
 	}

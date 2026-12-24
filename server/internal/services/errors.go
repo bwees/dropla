@@ -9,6 +9,8 @@ var (
 	ErrNotFound           = apperr.ErrNotFound.With("not found")
 
 	ErrShareNotFound = apperr.New(apperr.KindNotFound, "share_not_found", "share not found")
+	ErrShareLocked   = apperr.New(apperr.KindUnauthorized, "share_locked", "this share is password protected")
+	ErrShareClosed   = apperr.New(apperr.KindForbidden, "share_closed", "this share does not accept uploads")
 	ErrShareExpired  = apperr.New(apperr.KindGone, "share_expired", "this share has expired")
 	ErrWrongPassword = apperr.New(apperr.KindUnauthorized, "wrong_password", "incorrect password")
 	ErrUploadBoxFull = apperr.New(apperr.KindForbidden, "upload_box_full", "this box is no longer accepting files")

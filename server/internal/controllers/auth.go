@@ -19,10 +19,7 @@ import (
 	"golang.org/x/term"
 )
 
-const (
-	expireCookie      = -1
-	minPasswordLength = 8
-)
+const minPasswordLength = 8
 
 type AuthController struct {
 	svc *services.AuthService
@@ -67,17 +64,17 @@ type loginInput struct {
 	Origin Origin
 }
 
-func (c *AuthController) login(_ context.Context, in loginInput) (web.Response[dtos.UserDto], error) {
-	user, token, err := c.svc.Login(in.LoginDto)
+func (c *AuthController) login(ctx context.Context, in loginInput) (web.Response[dtos.UserDto], error) {
+	user, token, err := c.svc.Login(ctx, in.LoginDto)
 	if err != nil {
 		return web.Response[dtos.UserDto]{}, err
 	}
-	cookie := in.Origin.sessionCookie(token, int(services.SessionDuration.Seconds()))
+	cookie := in.Origin.sessionCookie(token.Reveal(), models.SessionLifetime)
 	return web.Response[dtos.UserDto]{Body: userDto(user), Cookies: []*http.Cookie{cookie}}, nil
 }
 
 func signedOut(origin Origin) web.Response[gusset.None] {
-	return web.Response[gusset.None]{Cookies: []*http.Cookie{origin.sessionCookie("", expireCookie)}}
+	return web.Response[gusset.None]{Cookies: []*http.Cookie{origin.sessionCookie("", expired)}}
 }
 
 type logoutInput struct {
@@ -85,11 +82,11 @@ type logoutInput struct {
 	Origin Origin
 }
 
-func (c *AuthController) logout(_ context.Context, in logoutInput) (web.Response[gusset.None], error) {
+func (c *AuthController) logout(ctx context.Context, in logoutInput) (web.Response[gusset.None], error) {
 	if in.User == nil {
 		return signedOut(in.Origin), nil
 	}
-	return signedOut(in.Origin), c.svc.Logout(in.User.session)
+	return signedOut(in.Origin), c.svc.Logout(ctx, in.User.session)
 }
 
 type userInput struct{ User CurrentUser }

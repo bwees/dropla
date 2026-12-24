@@ -2,13 +2,12 @@ package controllers
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"app/internal/database/models"
-	"app/internal/services"
 
 	"github.com/bwees/gusset/apperr"
+	"github.com/bwees/gusset/session"
 	"github.com/bwees/gusset/web"
 )
 
@@ -18,17 +17,21 @@ const permissionAdmin permission = "admin"
 
 func (permission) Values() []permission { return []permission{permissionAdmin} }
 
-// CurrentUser is the signed-in user, with the token of the session.
+// CurrentUser is the signed-in user, with the session of the browser.
 type CurrentUser struct {
 	*models.User
-	session string
+	session *models.Session
 }
 
 func (u CurrentUser) Can(p string) bool { return p == string(permissionAdmin) && u.IsAdmin }
 
-type SignIn struct{ auth *services.AuthService }
+type SignIn struct {
+	sessions *session.Sessions[models.Session]
+}
 
-func NewSignIn(auth *services.AuthService) *SignIn { return &SignIn{auth: auth} }
+func NewSignIn(sessions *session.Sessions[models.Session]) *SignIn {
+	return &SignIn{sessions: sessions}
+}
 
 func (s *SignIn) RegisterInputs(in *web.Inputs) {
 	in.SignIn(s.currentUser, web.Cookie(sessionCookieName))
@@ -36,11 +39,15 @@ func (s *SignIn) RegisterInputs(in *web.Inputs) {
 	in.Resolve(func(_ context.Context, r *http.Request) (Cookies, error) { return r.Cookies(), nil })
 }
 
-func (s *SignIn) currentUser(_ context.Context, r *http.Request) (CurrentUser, error) {
-	token := Cookies(r.Cookies()).Value(sessionCookieName)
-	user, err := s.auth.Authenticate(token)
-	if errors.Is(err, services.ErrInvalidCredentials) {
-		err = apperr.Unauthorized("sign in first")
+// currentUser reads only the cookie. A proxy with its own sign-in can add a header
+// Authorization, which has no session of dropla.
+func (s *SignIn) currentUser(ctx context.Context, r *http.Request) (CurrentUser, error) {
+	found, err := s.sessions.Find(ctx, Cookies(r.Cookies()).Value(sessionCookieName))
+	if err != nil {
+		return CurrentUser{}, err
 	}
-	return CurrentUser{User: user, session: token}, err
+	if found.User == nil {
+		return CurrentUser{}, apperr.Unauthorized("sign in first")
+	}
+	return CurrentUser{User: found.User, session: found}, nil
 }

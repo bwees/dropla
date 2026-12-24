@@ -1,15 +1,26 @@
 package main
 
 import (
+	"os"
+
 	"app/internal/config"
 	"app/internal/controllers"
 	"app/internal/database"
+	"app/internal/database/models"
 	"app/internal/repositories"
 	"app/internal/services"
 	"app/internal/storage"
 
 	"github.com/bwees/gusset"
+	"github.com/bwees/gusset/session"
+	"github.com/bwees/gusset/uploads"
 	"github.com/bwees/gusset/web"
+)
+
+// gusset listens on 8080 without PORT, and dropla always had a different default.
+const (
+	portVariable = "PORT"
+	defaultPort  = "3000"
 )
 
 const (
@@ -53,9 +64,11 @@ var dropla = gusset.Module{
 	},
 }
 
+var sessions = session.Module[models.Session](session.Config{Idle: models.SessionLifetime, Longest: models.SessionLifetime})
+
 func New(c config.Config) gusset.App {
 	return gusset.App{
-		Modules: []gusset.Module{web.Module(c.Web()), dropla},
+		Modules: []gusset.Module{web.Module(c.PublicWeb()), uploads.Module(c.Uploads()), sessions, dropla},
 		Rules: gusset.Rules{
 			Controller: {Service, Storage},
 			Service:    {Repository, Storage},
@@ -66,4 +79,11 @@ func New(c config.Config) gusset.App {
 	}
 }
 
-func main() { gusset.Main(New) }
+func main() {
+	if os.Getenv(portVariable) == "" {
+		if err := os.Setenv(portVariable, defaultPort); err != nil {
+			panic(err)
+		}
+	}
+	gusset.Main(New)
+}

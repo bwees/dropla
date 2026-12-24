@@ -6,6 +6,7 @@ import (
 	"app/internal/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type SharesRepository struct {
@@ -63,8 +64,25 @@ func (r *SharesRepository) IncrementDownloads(id string) error {
 		UpdateColumn("downloads", gorm.Expr("downloads + 1")).Error
 }
 
-func (r *SharesRepository) CreateFile(f *models.ShareFile) error {
-	return r.db.Create(f).Error
+// SaveFile adds a file and ends its reservation. newShare is nil for a Share that
+// exists. move runs last, so that a failure changes nothing. A second call for the
+// same file or the same Share keeps the rows of the first one.
+func (r *SharesRepository) SaveFile(newShare *models.Share, f *models.ShareFile, move func() error) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		once := clause.OnConflict{DoNothing: true}
+		if newShare != nil {
+			if err := tx.Clauses(once).Create(newShare).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Clauses(once).Create(f).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&models.PendingUpload{}, "id = ?", f.ID).Error; err != nil {
+			return err
+		}
+		return move()
+	})
 }
 
 func (r *SharesRepository) GetFile(shareID, fileID string) (*models.ShareFile, error) {
@@ -169,19 +187,14 @@ func (r *SharesRepository) CreatePendingUpload(p *models.PendingUpload) error {
 	return r.db.Create(p).Error
 }
 
-func (r *SharesRepository) GetPendingUpload(id string) (*models.PendingUpload, error) {
-	p := models.PendingUpload{}
-	return notFoundAsNil(&p, r.db.First(&p, "id = ?", id).Error)
-}
-
 func (r *SharesRepository) DeletePendingUpload(id string) error {
 	return r.db.Delete(&models.PendingUpload{}, "id = ?", id).Error
 }
 
-func (r *SharesRepository) PendingUploadsOlderThan(cutoff time.Time) ([]models.PendingUpload, error) {
-	out := []models.PendingUpload{}
-	err := r.db.Where("created_at < ?", cutoff).Find(&out).Error
-	return out, err
+// DeleteInterruptedUploads ends the reservations that no upload can use after a
+// restart: a single request, or an upload in parts from before dropla used gusset.
+func (r *SharesRepository) DeleteInterruptedUploads() error {
+	return r.db.Delete(&models.PendingUpload{}, "resumable = ?", false).Error
 }
 
 func (r *SharesRepository) CountPendingForShare(shareID string) (int64, error) {
