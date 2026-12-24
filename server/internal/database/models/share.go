@@ -21,9 +21,7 @@ const (
 	ShareModeUploadBox ShareMode = "upload_box"
 )
 
-func (m ShareMode) Valid() bool {
-	return m == ShareModeSend || m == ShareModeUploadBox
-}
+func (ShareMode) Values() []ShareMode { return []ShareMode{ShareModeSend, ShareModeUploadBox} }
 
 type Share struct {
 	ID      string    `gorm:"primaryKey" json:"id"`

@@ -14,7 +14,7 @@ import (
 	"app/internal/services"
 	"app/internal/storage"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/web"
 	"github.com/google/uuid"
 )
 
@@ -35,22 +35,27 @@ import (
 // a failure is at least visible; anyone moving very large files from a script
 // should use a tus client instead.
 type CliController struct {
+	config  config.Config
 	shares  *services.SharesService
 	auth    *services.AuthService
 	storage *storage.Storage
 }
 
 func NewCliController(
+	c config.Config,
 	shares *services.SharesService,
 	auth *services.AuthService,
 	store *storage.Storage,
 ) *CliController {
-	return &CliController{shares: shares, auth: auth, storage: store}
+	return &CliController{config: c, shares: shares, auth: auth, storage: store}
 }
 
-func (c *CliController) RegisterRoot(root *fuego.Server) {
-	fuego.PutStd(root, "/api/cli/upload", c.uploadNew, fuego.OptionHide())
-	fuego.PutStd(root, "/s/{token}", c.uploadToBox, fuego.OptionHide())
+// RegisterRoutes is public because a session is not the credential here: the
+// handlers check the access token or the link themselves, and answer a shell with
+// plain text.
+func (c *CliController) RegisterRoutes(r *web.Router) {
+	r.Handle("PUT /api/cli/upload", http.HandlerFunc(c.uploadNew), web.Route{Access: web.Public()})
+	r.Handle("PUT /s/{token}", http.HandlerFunc(c.uploadToBox), web.Route{Access: web.Public()})
 }
 
 // fail writes a bare line for a shell and problem JSON for everyone else, so
@@ -99,7 +104,7 @@ func (c *CliController) uploadNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dto := dtos.CreateShareDto{Title: name, Mode: string(models.ShareModeSend)}
+	dto := dtos.CreateShareDto{Title: name, Mode: models.ShareModeSend}
 	if days := headerInt(r, "Dropla-Expires-In"); days != nil {
 		dto.ExpiresInDays = days
 	}
@@ -191,7 +196,7 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	}
 
 	if err := c.shares.CheckUploadAllowed(share, declared); err != nil {
-		c.fail(w, r, statusFor(err), err.Error())
+		c.fail(w, r, web.ProblemOf(r.Context(), err).Status, err.Error())
 		return false
 	}
 
@@ -209,7 +214,7 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	if remaining >= 0 {
 		limit = remaining
 	}
-	if max := config.MaxUploadBytes(); max > 0 && (limit < 0 || max < limit) {
+	if max := c.config.MaxUploadBytes; max > 0 && (limit < 0 || max < limit) {
 		limit = max
 	}
 	if share.MaxBytes != nil {
@@ -273,7 +278,7 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	}
 
 	if !byOwner && share.Mode == models.ShareModeUploadBox {
-		c.shares.NotifyArrival(share, 1, pending.UploaderLabel)
+		c.shares.NotifyArrival(r.Context(), share, 1, pending.UploaderLabel)
 	}
 
 	c.respond(w, r, share, file, written)
@@ -281,12 +286,12 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 }
 
 func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *models.Share, file *models.ShareFile, size int64) {
-	base := config.PublicBaseURL()
+	base := string(c.config.PublicBaseURL)
 	if base == "" {
 		// A shell has no window.location for the server to defer to, so fall back
 		// to the origin the request actually arrived on.
 		scheme := "http"
-		if isSecure(r) {
+		if originOf(r).Secure {
 			scheme = "https"
 		}
 		base = scheme + "://" + r.Host
@@ -304,13 +309,6 @@ func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *m
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(out)
-}
-
-func statusFor(err error) int {
-	if coder, ok := err.(interface{ StatusCode() int }); ok {
-		return coder.StatusCode()
-	}
-	return http.StatusInternalServerError
 }
 
 func headerInt(r *http.Request, name string) *int {

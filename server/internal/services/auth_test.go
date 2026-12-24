@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"app/internal/config"
 	"app/internal/database/models"
 	"app/internal/dtos"
 	"app/internal/repositories"
@@ -27,6 +28,7 @@ func newAuthService(t *testing.T) (*AuthService, *repositories.SessionsRepositor
 
 	sessions := repositories.NewSessionsRepository(db)
 	svc := NewAuthService(
+		config.Config{},
 		repositories.NewUsersRepository(db),
 		sessions,
 		repositories.NewAccessTokensRepository(db),

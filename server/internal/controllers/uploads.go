@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"os"
@@ -10,11 +11,14 @@ import (
 	"app/internal/services"
 	"app/internal/storage"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset"
+	"github.com/bwees/gusset/web"
 	"github.com/google/uuid"
 	"github.com/tus/tusd/v2/pkg/filelocker"
 	tusd "github.com/tus/tusd/v2/pkg/handler"
 )
+
+const uploadsPath = "/api/uploads/"
 
 type UploadsController struct {
 	svc     *services.SharesService
@@ -27,12 +31,8 @@ func NewUploadsController(
 	svc *services.SharesService,
 	auth *services.AuthService,
 	store *storage.Storage,
-) *UploadsController {
+) (*UploadsController, error) {
 	c := &UploadsController{svc: svc, auth: auth, storage: store}
-
-	if err := os.MkdirAll(store.TusDir(), 0o755); err != nil {
-		panic("failed to create upload staging dir: " + err.Error())
-	}
 
 	composer := tusd.NewStoreComposer()
 	storage.NewSyncingStore(store.TusDir()).UseIn(composer)
@@ -41,7 +41,7 @@ func NewUploadsController(
 	filelocker.New(store.TusDir()).UseIn(composer)
 
 	handler, err := tusd.NewUnroutedHandler(tusd.Config{
-		BasePath:      "/api/uploads/",
+		BasePath:      uploadsPath,
 		StoreComposer: composer,
 		// Uploads are read back through our own authorised download endpoints, never
 		// through tus.
@@ -64,20 +64,21 @@ func NewUploadsController(
 		// back from client-supplied metadata later.
 		PreUploadCreateCallback: c.authoriseCreate,
 	})
-	if err != nil {
-		panic("failed to create tus handler: " + err.Error())
-	}
-
 	c.handler = handler
-	go c.consumeCompletions()
-	go c.consumeTerminations()
-	return c
+	return c, err
 }
 
-// RegisterRoot mounts tus method-agnostically. fuego v0.19.0 has no HeadStd, and
-// tus needs HEAD, so this cannot be registered per method.
-func (c *UploadsController) RegisterRoot(root *fuego.Server) {
-	fuego.Handle(root, "/api/uploads/", http.StripPrefix("/api/uploads/", c.tusRouter()))
+// RegisterRoutes is public because tus uses the upload id as a bearer secret.
+func (c *UploadsController) RegisterRoutes(r *web.Router) {
+	r.Handle(uploadsPath, http.StripPrefix(uploadsPath, c.tusRouter()), web.Route{Access: web.Public()})
+}
+
+// RegisterHandlers has a consumer for every notification channel that is enabled:
+// tus sends on them from inside the request goroutine and they are unbuffered, so
+// an unconsumed channel deadlocks PATCH.
+func (c *UploadsController) RegisterHandlers(h *gusset.Handlers) {
+	h.Run(c.consumeCompletions)
+	h.Run(c.consumeTerminations)
 }
 
 func (c *UploadsController) tusRouter() http.Handler {
@@ -111,7 +112,7 @@ func (c *UploadsController) authoriseCreate(hook tusd.HookEvent) (tusd.HTTPRespo
 	// tus's hook carries only headers, not the request context, so the session is
 	// resolved from the cookie here rather than read from middleware state.
 	var user *models.User
-	if token := cookieFromHeader(hook.HTTPRequest.Header.Get("Cookie"), sessionCookieName); token != "" {
+	if token := cookiesOf(hook.HTTPRequest).Value(sessionCookieName); token != "" {
 		user, _ = c.auth.Authenticate(token)
 	}
 
@@ -160,8 +161,7 @@ func (c *UploadsController) authoriseIntoShare(r tusd.HTTPRequest, user *models.
 			return refuse(http.StatusGone, "this share has expired")
 		}
 		if share.HasPassword() {
-			cookie := cookieFromHeader(r.Header.Get("Cookie"), "dropla_s_"+share.ID)
-			if !c.svc.Unlocked(share, cookie) {
+			if !c.svc.Unlocked(share, cookiesOf(r).unlockToken(share.ID)) {
 				return refuse(http.StatusUnauthorized, "this share is password protected")
 			}
 		}
@@ -207,26 +207,32 @@ func refuseUpload(err error) error {
 	return refuse(status, err.Error())
 }
 
-// consumeCompletions must exist for every notification channel that is enabled:
-// tus sends on them from inside the request goroutine and they are unbuffered, so
-// an unconsumed channel deadlocks PATCH.
-func (c *UploadsController) consumeCompletions() {
-	for event := range c.handler.CompleteUploads {
-		c.commit(event)
+func (c *UploadsController) consumeCompletions(ctx context.Context) error {
+	return consume(ctx, c.handler.CompleteUploads, c.commit)
+}
+
+func (c *UploadsController) consumeTerminations(ctx context.Context) error {
+	return consume(ctx, c.handler.TerminatedUploads, c.release)
+}
+
+func consume(ctx context.Context, events <-chan tusd.HookEvent, handle func(tusd.HookEvent)) error {
+	for {
+		select {
+		case event := <-events:
+			handle(event)
+		case <-ctx.Done():
+			return nil
+		}
 	}
 }
 
-// Both notification channels need a consumer for the same reason: tus sends on
-// them from inside the request goroutine and they are unbuffered.
-func (c *UploadsController) consumeTerminations() {
-	for event := range c.handler.TerminatedUploads {
-		id := event.Upload.ID
-		if err := c.svc.ReleasePending(id); err != nil {
-			slog.Warn("could not release reservation for terminated upload", "upload", id, "error", err)
-			continue
-		}
-		slog.Info("released reservation for terminated upload", "upload", id)
+func (c *UploadsController) release(event tusd.HookEvent) {
+	id := event.Upload.ID
+	if err := c.svc.ReleasePending(id); err != nil {
+		slog.Warn("could not release reservation for terminated upload", "upload", id, "error", err)
+		return
 	}
+	slog.Info("released reservation for terminated upload", "upload", id)
 }
 
 func (c *UploadsController) commit(event tusd.HookEvent) {
@@ -267,15 +273,7 @@ func (c *UploadsController) commit(event tusd.HookEvent) {
 	_ = os.Remove(src + ".info")
 }
 
-func cookieFromHeader(header, name string) string {
-	for _, part := range strings.Split(header, ";") {
-		part = strings.TrimSpace(part)
-		if value, ok := strings.CutPrefix(part, name+"="); ok {
-			return value
-		}
-	}
-	return ""
-}
+func cookiesOf(r tusd.HTTPRequest) Cookies { return (&http.Request{Header: r.Header}).Cookies() }
 
 func truncate(s string, max int) string {
 	s = strings.TrimSpace(s)

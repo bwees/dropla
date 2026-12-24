@@ -1,27 +1,33 @@
 package controllers
 
 import (
+	"context"
+	"net/http"
+
 	"app/internal/config"
 	"app/internal/database/models"
 	"app/internal/dtos"
 	"app/internal/services"
 	"app/internal/storage"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset"
+	"github.com/bwees/gusset/web"
 )
 
 type SharesController struct {
+	config  config.Config
 	svc     *services.SharesService
 	auth    *services.AuthService
 	storage *storage.Storage
 }
 
 func NewSharesController(
+	c config.Config,
 	svc *services.SharesService,
 	auth *services.AuthService,
 	store *storage.Storage,
 ) *SharesController {
-	return &SharesController{svc: svc, auth: auth, storage: store}
+	return &SharesController{config: c, svc: svc, auth: auth, storage: store}
 }
 
 func sharePath(share *models.Share) string {
@@ -31,15 +37,15 @@ func sharePath(share *models.Share) string {
 // publicURL is absolute only when PUBLIC_BASE_URL is configured. The private URL
 // is deliberately not built here: the browser composes it from its own origin,
 // which it knows more reliably than the server does behind a proxy.
-func publicURL(path string) string {
-	base := config.PublicBaseURL()
+func (c *SharesController) publicURL(path string) string {
+	base := string(c.config.PublicBaseURL)
 	if base == "" {
 		return ""
 	}
 	return base + path
 }
 
-func shareDto(share *models.Share) dtos.ShareDto {
+func (c *SharesController) shareDto(share *models.Share) dtos.ShareDto {
 	files := make([]dtos.ShareFileDto, len(share.Files))
 	var total int64
 
@@ -60,9 +66,9 @@ func shareDto(share *models.Share) dtos.ShareDto {
 	return dtos.ShareDto{
 		ID:                share.ID,
 		Title:             share.Title,
-		Mode:              string(share.Mode),
+		Mode:              share.Mode,
 		Path:              sharePath(share),
-		PublicURL:         publicURL(sharePath(share)),
+		PublicURL:         c.publicURL(sharePath(share)),
 		HasPassword:       share.HasPassword(),
 		Password:          share.Password,
 		ExpiresAt:         share.ExpiresAt,
@@ -81,180 +87,131 @@ func shareDto(share *models.Share) dtos.ShareDto {
 	}
 }
 
-func (c *SharesController) Register(api *fuego.Server) {
-	route := fuego.Group(api, "/shares")
+func (c *SharesController) RegisterRoutes(r *web.Router) {
+	user := web.SignedIn()
+	r.Get("/shares/", c.list, web.Route{Access: user, ID: "getShares"})
+	r.Post("/shares/", c.create, web.Route{Access: user, ID: "createShare"})
+	r.Get("/shares/{id}", c.get, web.Route{Access: user, ID: "getShare"})
+	r.Patch("/shares/{id}", c.update, web.Route{Access: user, ID: "updateShare"})
+	r.Delete("/shares/{id}", c.delete, web.Route{Access: user, ID: "deleteShare"})
+	r.Post("/shares/{id}/rotate-link", c.rotateLink, web.Route{Access: user, ID: "rotateShareLink", Status: http.StatusOK})
+	r.Delete("/shares/{id}/files/{fileId}", c.deleteFile, web.Route{Access: user, ID: "deleteShareFile"})
+	r.Get("/upload-sessions/{sessionId}/share", c.ofUploadSession, web.Route{Access: user, ID: "getUploadSessionShare"})
+	r.Get("/usage/", c.usage, web.Route{Access: user, ID: "getUsage"})
+	r.Get("/storage/", c.storageOverview, web.Route{Access: web.Needs(permissionAdmin), ID: "getStorageOverview"})
+}
 
-	fuego.Get(route, "/", func(ctx fuego.ContextNoBody) ([]dtos.ShareDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
+func (c *SharesController) respond(share *models.Share, err error) (dtos.ShareDto, error) {
+	if err != nil {
+		return dtos.ShareDto{}, err
+	}
+	return c.shareDto(share), nil
+}
 
-		shares, err := c.svc.List(user.ID)
-		if err != nil {
-			return nil, err
-		}
+func (c *SharesController) list(_ context.Context, in userInput) ([]dtos.ShareDto, error) {
+	shares, err := c.svc.List(in.User.ID)
+	if err != nil {
+		return nil, err
+	}
 
-		out := make([]dtos.ShareDto, len(shares))
-		for i := range shares {
-			out[i] = shareDto(&shares[i])
-		}
-		return out, nil
-	}, fuego.OptionOperationID("getShares"))
+	out := make([]dtos.ShareDto, len(shares))
+	for i := range shares {
+		out[i] = c.shareDto(&shares[i])
+	}
+	return out, nil
+}
 
-	fuego.Post(route, "/", func(ctx fuego.ContextWithBody[dtos.CreateShareDto]) (dtos.ShareDto, error) {
-		forceJSON(ctx.Response())
+type createShareInput struct {
+	dtos.CreateShareDto
+	User CurrentUser
+}
 
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
+func (c *SharesController) create(_ context.Context, in createShareInput) (dtos.ShareDto, error) {
+	return c.respond(c.svc.Create(in.User.ID, in.CreateShareDto))
+}
 
-		share, err := c.svc.Create(user.ID, body)
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		return shareDto(share), nil
-	}, fuego.OptionOperationID("createShare"), fuego.OptionDefaultStatusCode(201))
+func (c *SharesController) get(_ context.Context, in byID) (dtos.ShareDto, error) {
+	return c.respond(c.svc.Owned(in.User.ID, in.ID))
+}
 
-	fuego.Get(route, "/{id}", func(ctx fuego.ContextNoBody) (dtos.ShareDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		share, err := c.svc.Owned(user.ID, ctx.PathParam("id"))
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		return shareDto(share), nil
-	}, fuego.OptionOperationID("getShare"))
+type updateShareInput struct {
+	byID
+	dtos.UpdateShareDto
+}
 
-	fuego.Patch(route, "/{id}", func(ctx fuego.ContextWithBody[dtos.UpdateShareDto]) (dtos.ShareDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
+func (c *SharesController) update(_ context.Context, in updateShareInput) (dtos.ShareDto, error) {
+	return c.respond(c.svc.Update(in.User.ID, in.ID, in.UpdateShareDto))
+}
 
-		share, err := c.svc.Update(user.ID, ctx.PathParam("id"), body)
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		return shareDto(share), nil
-	}, fuego.OptionOperationID("updateShare"))
+func (c *SharesController) delete(_ context.Context, in byID) (gusset.None, error) {
+	return gusset.None{}, c.svc.Delete(in.User.ID, in.ID)
+}
 
-	fuego.Delete(route, "/{id}", func(ctx fuego.ContextNoBody) (any, error) {
-		stripTrailer(ctx.Response())
+func (c *SharesController) rotateLink(_ context.Context, in byID) (dtos.ShareDto, error) {
+	return c.respond(c.svc.RotateLink(in.User.ID, in.ID))
+}
 
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.svc.Delete(user.ID, ctx.PathParam("id"))
-	}, fuego.OptionOperationID("deleteShare"), fuego.OptionDefaultStatusCode(204))
+type shareFileInput struct {
+	byID
+	FileID string `path:"fileId"`
+}
 
-	fuego.Post(route, "/{id}/rotate-link", func(ctx fuego.ContextNoBody) (dtos.ShareDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		share, err := c.svc.RotateLink(user.ID, ctx.PathParam("id"))
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		return shareDto(share), nil
-	}, fuego.OptionOperationID("rotateShareLink"))
+func (c *SharesController) deleteFile(_ context.Context, in shareFileInput) (gusset.None, error) {
+	return gusset.None{}, c.svc.DeleteFile(in.User.ID, in.ID, in.FileID)
+}
 
-	fuego.Delete(route, "/{id}/files/{fileId}", func(ctx fuego.ContextNoBody) (any, error) {
-		stripTrailer(ctx.Response())
+type uploadSessionInput struct {
+	SessionID string `path:"sessionId"`
+	User      CurrentUser
+}
 
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.svc.DeleteFile(user.ID, ctx.PathParam("id"), ctx.PathParam("fileId"))
-	}, fuego.OptionOperationID("deleteShareFile"), fuego.OptionDefaultStatusCode(204))
+// A drop that creates its own Share starts out knowing no Share id, so this is
+// how the client finds what its upload session produced. 404 while nothing has
+// landed is the honest answer: no Share exists yet.
+func (c *SharesController) ofUploadSession(_ context.Context, in uploadSessionInput) (dtos.ShareDto, error) {
+	return c.respond(c.svc.ShareForUploadSession(in.User.ID, in.SessionID))
+}
 
-	// A drop that creates its own Share starts out knowing no Share id, so this is
-	// how the client finds what its upload session produced. 404 while nothing has
-	// landed is the honest answer: no Share exists yet.
-	sessions := fuego.Group(api, "/upload-sessions")
-	fuego.Get(sessions, "/{sessionId}/share", func(ctx fuego.ContextNoBody) (dtos.ShareDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		share, err := c.svc.ShareForUploadSession(user.ID, ctx.PathParam("sessionId"))
-		if err != nil {
-			return dtos.ShareDto{}, err
-		}
-		return shareDto(share), nil
-	}, fuego.OptionOperationID("getUploadSessionShare"))
+func (c *SharesController) usage(_ context.Context, in userInput) (dtos.UsageDto, error) {
+	return c.usageOf(in.User.User)
+}
 
-	usage := fuego.Group(api, "/usage")
-	fuego.Get(usage, "/", func(ctx fuego.ContextNoBody) (dtos.UsageDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.UsageDto{}, err
-		}
+func (c *SharesController) usageOf(user *models.User) (dtos.UsageDto, error) {
+	used, err := c.svc.Usage(user.ID)
+	if err != nil {
+		return dtos.UsageDto{}, err
+	}
+	shares, err := c.svc.List(user.ID)
+	if err != nil {
+		return dtos.UsageDto{}, err
+	}
+	return dtos.UsageDto{UsedBytes: used, QuotaBytes: c.auth.QuotaFor(user), ShareCount: len(shares)}, nil
+}
 
-		used, err := c.svc.Usage(user.ID)
-		if err != nil {
-			return dtos.UsageDto{}, err
-		}
-		shares, err := c.svc.List(user.ID)
-		if err != nil {
-			return dtos.UsageDto{}, err
-		}
+// The admin storage view reports bytes and counts only — never titles or
+// filenames — so Upload Box privacy holds against admins. Free disk is
+// included because quotas have no global ceiling and can over-commit.
+func (c *SharesController) storageOverview(context.Context, gusset.None) (dtos.StorageOverviewDto, error) {
+	users, err := c.auth.ListUsers()
+	if err != nil {
+		return dtos.StorageOverviewDto{}, err
+	}
 
-		return dtos.UsageDto{
-			UsedBytes:  used,
-			QuotaBytes: c.auth.QuotaFor(user),
-			ShareCount: len(shares),
-		}, nil
-	}, fuego.OptionOperationID("getUsage"))
-
-	// The admin storage view reports bytes and counts only — never titles or
-	// filenames — so Upload Box privacy holds against admins. Free disk is
-	// included because quotas have no global ceiling and can over-commit.
-	storageRoute := fuego.Group(api, "/storage")
-	fuego.Get(storageRoute, "/", func(ctx fuego.ContextNoBody) (dtos.StorageOverviewDto, error) {
-		if _, err := requireAdmin(ctx.Request().Context()); err != nil {
-			return dtos.StorageOverviewDto{}, err
-		}
-
-		users, err := c.auth.ListUsers()
+	rows := make([]dtos.StorageRowDto, len(users))
+	for i := range users {
+		usage, err := c.usageOf(&users[i])
 		if err != nil {
 			return dtos.StorageOverviewDto{}, err
 		}
-
-		rows := make([]dtos.StorageRowDto, len(users))
-		for i := range users {
-			used, err := c.svc.Usage(users[i].ID)
-			if err != nil {
-				return dtos.StorageOverviewDto{}, err
-			}
-			shares, err := c.svc.List(users[i].ID)
-			if err != nil {
-				return dtos.StorageOverviewDto{}, err
-			}
-			rows[i] = dtos.StorageRowDto{
-				UserID:     users[i].ID,
-				Username:   users[i].Username,
-				UsedBytes:  used,
-				QuotaBytes: c.auth.QuotaFor(&users[i]),
-				ShareCount: len(shares),
-			}
+		rows[i] = dtos.StorageRowDto{
+			UserID:     users[i].ID,
+			Username:   users[i].Username,
+			UsedBytes:  usage.UsedBytes,
+			QuotaBytes: usage.QuotaBytes,
+			ShareCount: usage.ShareCount,
 		}
+	}
 
-		free, _ := c.storage.FreeBytes()
-		return dtos.StorageOverviewDto{Users: rows, FreeBytes: free}, nil
-	}, fuego.OptionOperationID("getStorageOverview"))
+	free, _ := c.storage.FreeBytes()
+	return dtos.StorageOverviewDto{Users: rows, FreeBytes: free}, nil
 }

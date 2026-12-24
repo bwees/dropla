@@ -11,6 +11,7 @@ export function apiErrorMessage(
 	error: unknown,
 	fallback = 'Something went wrong. Please try again.'
 ): string {
-	const data = (error as { data?: { detail?: string; title?: string } })?.data;
+	const data = (error as { data?: Partial<client.Problem> })?.data;
+	if (data?.errors) return data.errors.map((e) => `${e.field} ${e.message}`).join(', ');
 	return data?.detail ?? data?.title ?? fallback;
 }

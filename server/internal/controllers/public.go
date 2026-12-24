@@ -1,11 +1,14 @@
 package controllers
 
 import (
+	"context"
+	"net/http"
+
 	"app/internal/database/models"
 	"app/internal/dtos"
 	"app/internal/services"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/web"
 )
 
 const unlockCookieMaxAge = 24 * 60 * 60
@@ -18,83 +21,91 @@ func NewPublicController(svc *services.SharesService) *PublicController {
 	return &PublicController{svc: svc}
 }
 
-func (c *PublicController) Register(api *fuego.Server) {
-	route := fuego.Group(api, "/s")
+func (c *PublicController) RegisterRoutes(r *web.Router) {
+	r.Get("/s/{token}", c.get, web.Route{Access: web.Public(), ID: "getPublicShare"})
+	r.Post("/s/{token}/unlock", c.unlock, web.Route{Access: web.Public(), ID: "unlockShare", Status: http.StatusOK})
+	r.Post("/s/{token}/uploads/finalise", c.finalise, web.Route{Access: web.Public(), ID: "finaliseUpload", Status: http.StatusOK})
+}
 
-	fuego.Get(route, "/{token}", func(ctx fuego.ContextNoBody) (dtos.PublicShareDto, error) {
-		share, err := c.svc.ResolvePublic(ctx.PathParam("token"))
-		if err != nil {
-			return dtos.PublicShareDto{}, err
+type publicShareInput struct {
+	Token   string `path:"token"`
+	Cookies Cookies
+}
+
+func (c *PublicController) get(_ context.Context, in publicShareInput) (dtos.PublicShareDto, error) {
+	share, err := c.svc.ResolvePublic(in.Token)
+	if err != nil {
+		return dtos.PublicShareDto{}, err
+	}
+	return c.publicDto(share, c.svc.Unlocked(share, in.Cookies.unlockToken(share.ID)))
+}
+
+type unlockInput struct {
+	Token string `path:"token"`
+	dtos.UnlockDto
+	Origin Origin
+}
+
+func (c *PublicController) unlock(_ context.Context, in unlockInput) (web.Response[dtos.PublicShareDto], error) {
+	var out web.Response[dtos.PublicShareDto]
+	share, err := c.svc.ResolvePublic(in.Token)
+	if err != nil {
+		return out, err
+	}
+
+	// The expiry check runs first: making someone produce a password only to
+	// then be told the Share lapsed is gratuitous.
+	if share.PublicAccessClosed() {
+		return out, services.ErrShareExpired
+	}
+
+	unlockToken, err := c.svc.Unlock(share, in.Password)
+	if err != nil {
+		return out, err
+	}
+
+	out.Cookies = []*http.Cookie{in.Origin.shareUnlockCookie(share.ID, unlockToken, unlockCookieMaxAge)}
+	out.Body, err = c.publicDto(share, true)
+	return out, err
+}
+
+type finaliseInput struct {
+	Token string `path:"token"`
+	dtos.FinalizeUploadDto
+}
+
+// Reports each file's fate for one upload session, so partial acceptance is
+// legible to the uploader. It also fires exactly one notification per batch.
+func (c *PublicController) finalise(ctx context.Context, in finaliseInput) (dtos.FinalizeResultDto, error) {
+	share, err := c.svc.ResolvePublic(in.Token)
+	if err != nil {
+		return dtos.FinalizeResultDto{}, err
+	}
+
+	files, err := c.svc.FilesForSession(in.UploadSessionID)
+	if err != nil {
+		return dtos.FinalizeResultDto{}, err
+	}
+
+	outcomes := make([]dtos.UploadOutcomeDto, 0, len(files))
+	label := ""
+	for _, f := range files {
+		if f.ShareID != share.ID {
+			continue
 		}
-
-		unlocked := c.svc.Unlocked(share, unlockCookieValue(ctx.Request(), share.ID))
-		return c.publicDto(share, unlocked)
-	}, fuego.OptionOperationID("getPublicShare"))
-
-	fuego.Post(route, "/{token}/unlock", func(ctx fuego.ContextWithBody[dtos.UnlockDto]) (dtos.PublicShareDto, error) {
-		share, err := c.svc.ResolvePublic(ctx.PathParam("token"))
-		if err != nil {
-			return dtos.PublicShareDto{}, err
+		if f.UploaderLabel != "" {
+			label = f.UploaderLabel
 		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.PublicShareDto{}, err
-		}
+		outcomes = append(outcomes, dtos.UploadOutcomeDto{
+			Name: f.Name, Size: f.Size, Accepted: true,
+		})
+	}
 
-		// The expiry check runs first: making someone produce a password only to
-		// then be told the Share lapsed is gratuitous.
-		if share.PublicAccessClosed() {
-			return dtos.PublicShareDto{}, services.ErrShareExpired
-		}
+	if len(outcomes) > 0 && share.Mode == models.ShareModeUploadBox {
+		c.svc.NotifyArrival(ctx, share, len(outcomes), label)
+	}
 
-		unlockToken, err := c.svc.Unlock(share, body.Password)
-		if err != nil {
-			return dtos.PublicShareDto{}, err
-		}
-
-		ctx.SetCookie(shareUnlockCookie(share.ID, unlockToken, isSecure(ctx.Request()), unlockCookieMaxAge))
-		return c.publicDto(share, true)
-	}, fuego.OptionOperationID("unlockShare"))
-
-	// Reports each file's fate for one upload session, so partial acceptance is
-	// legible to the uploader. It also fires exactly one notification per batch.
-	fuego.Post(route, "/{token}/uploads/finalise", func(ctx fuego.ContextWithBody[dtos.FinalizeUploadDto]) (dtos.FinalizeResultDto, error) {
-		share, err := c.svc.ResolvePublic(ctx.PathParam("token"))
-		if err != nil {
-			return dtos.FinalizeResultDto{}, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.FinalizeResultDto{}, err
-		}
-
-		files, err := c.svc.FilesForSession(body.UploadSessionID)
-		if err != nil {
-			return dtos.FinalizeResultDto{}, err
-		}
-
-		outcomes := make([]dtos.UploadOutcomeDto, 0, len(files))
-		label := ""
-		accepted := 0
-		for _, f := range files {
-			if f.ShareID != share.ID {
-				continue
-			}
-			if f.UploaderLabel != "" {
-				label = f.UploaderLabel
-			}
-			accepted++
-			outcomes = append(outcomes, dtos.UploadOutcomeDto{
-				Name: f.Name, Size: f.Size, Accepted: true,
-			})
-		}
-
-		if accepted > 0 && share.Mode == models.ShareModeUploadBox {
-			c.svc.NotifyArrival(share, accepted, label)
-		}
-
-		return dtos.FinalizeResultDto{Outcomes: outcomes}, nil
-	}, fuego.OptionOperationID("finaliseUpload"))
+	return dtos.FinalizeResultDto{Outcomes: outcomes}, nil
 }
 
 // publicDto is the only place a stranger's view is assembled. For an Upload Box
@@ -109,7 +120,7 @@ func (c *PublicController) publicDto(share *models.Share, unlocked bool) (dtos.P
 
 	out := dtos.PublicShareDto{
 		Title:            share.Title,
-		Mode:             string(share.Mode),
+		Mode:             share.Mode,
 		State:            state,
 		RequiresPassword: share.HasPassword(),
 		Unlocked:         unlocked,

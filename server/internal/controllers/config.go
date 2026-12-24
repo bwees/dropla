@@ -1,26 +1,27 @@
 package controllers
 
 import (
-	"net/http"
-	"net/url"
+	"context"
 	"strings"
 
 	"app/internal/config"
 	"app/internal/dtos"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/web"
 )
 
-type ConfigController struct{}
+type ConfigController struct{ config config.Config }
 
-func NewConfigController() *ConfigController { return &ConfigController{} }
+func NewConfigController(c config.Config) *ConfigController { return &ConfigController{config: c} }
 
-func (c *ConfigController) Register(api *fuego.Server) {
-	fuego.Get(api, "/config", func(ctx fuego.ContextNoBody) (dtos.InstanceConfigDto, error) {
-		return dtos.InstanceConfigDto{
-			MaxRequestBytes: maxRequestBytes(ctx.Request()),
-		}, nil
-	}, fuego.OptionOperationID("getInstanceConfig"))
+func (c *ConfigController) RegisterRoutes(r *web.Router) {
+	// An anonymous visitor holding an Upload Box link needs the request-body ceiling
+	// before uploading, so this is reachable without a session.
+	r.Get("/config", c.get, web.Route{Access: web.Public(), ID: "getInstanceConfig"})
+}
+
+func (c *ConfigController) get(_ context.Context, in struct{ Origin Origin }) (dtos.InstanceConfigDto, error) {
+	return dtos.InstanceConfigDto{MaxRequestBytes: c.maxRequestBytes(in.Origin)}, nil
 }
 
 // maxRequestBytes reports the ceiling for the origin a request arrived through,
@@ -32,28 +33,10 @@ func (c *ConfigController) Register(api *fuego.Server) {
 // direction of error is the recoverable one — an oversized request is refused
 // visibly, whereas guessing a cap would silently throttle every private
 // transfer.
-func maxRequestBytes(r *http.Request) int64 {
-	base := config.PublicBaseURL()
-	if base == "" {
+func (c *ConfigController) maxRequestBytes(origin Origin) int64 {
+	public := c.config.PublicBaseURL.Host()
+	if public == "" || !strings.EqualFold(origin.Host, public) {
 		return 0
 	}
-
-	public, err := url.Parse(base)
-	if err != nil || public.Host == "" {
-		return 0
-	}
-	if !strings.EqualFold(requestHost(r), public.Host) {
-		return 0
-	}
-	return config.PublicMaxRequestBytes()
-}
-
-// requestHost prefers the forwarded host because the tus handler is configured
-// to respect forwarded headers, and the two must agree on which origin a request
-// arrived through or uploads would be split on one path and not the other.
-func requestHost(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-Host"); forwarded != "" {
-		return strings.TrimSpace(strings.Split(forwarded, ",")[0])
-	}
-	return r.Host
+	return c.config.PublicMaxRequestBytes
 }

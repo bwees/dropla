@@ -1,34 +1,17 @@
 package services
 
-import "net/http"
-
-// statusError is a domain error carrying the HTTP status it maps to, so the
-// transport layer can return it as-is instead of translating every case.
-type statusError struct {
-	status int
-	msg    string
-}
-
-func (e statusError) Error() string     { return e.msg }
-func (e statusError) StatusCode() int   { return e.status }
-func (e statusError) DetailMsg() string { return e.msg }
+import "github.com/bwees/gusset/apperr"
 
 var (
-	ErrInvalidCredentials = statusError{http.StatusUnauthorized, "invalid username or password"}
-	ErrUsernameTaken      = statusError{http.StatusConflict, "username already taken"}
-	ErrSetupComplete      = statusError{http.StatusConflict, "initial setup already complete"}
-	ErrForbidden          = statusError{http.StatusForbidden, "admin privileges required"}
-	ErrNotFound           = statusError{http.StatusNotFound, "not found"}
+	ErrInvalidCredentials = apperr.New(apperr.KindUnauthorized, "invalid_credentials", "invalid username or password")
+	ErrUsernameTaken      = apperr.New(apperr.KindConflict, "username_taken", "username already taken")
+	ErrSetupComplete      = apperr.New(apperr.KindConflict, "setup_complete", "initial setup already complete")
+	ErrNotFound           = apperr.ErrNotFound.With("not found")
 
-	ErrShareNotFound   = statusError{http.StatusNotFound, "share not found"}
-	ErrShareExpired    = statusError{http.StatusGone, "this share has expired"}
-	ErrPasswordNeeded  = statusError{http.StatusUnauthorized, "this share is password protected"}
-	ErrWrongPassword   = statusError{http.StatusUnauthorized, "incorrect password"}
-	ErrNotUploadBox    = statusError{http.StatusBadRequest, "this share does not accept uploads"}
-	ErrUploadBoxFull   = statusError{http.StatusForbidden, "this box is no longer accepting files"}
-	ErrQuotaExceeded   = statusError{http.StatusRequestEntityTooLarge, "storage quota exceeded"}
-	ErrFileTooLarge    = statusError{http.StatusRequestEntityTooLarge, "file exceeds the maximum upload size"}
-	ErrDiskFull        = statusError{http.StatusInsufficientStorage, "the server is out of disk space"}
-	ErrInvalidFilename = statusError{http.StatusBadRequest, "invalid filename"}
-	ErrModeImmutable   = statusError{http.StatusBadRequest, "a share's mode cannot be changed after creation"}
+	ErrShareNotFound = apperr.New(apperr.KindNotFound, "share_not_found", "share not found")
+	ErrShareExpired  = apperr.New(apperr.KindGone, "share_expired", "this share has expired")
+	ErrWrongPassword = apperr.New(apperr.KindUnauthorized, "wrong_password", "incorrect password")
+	ErrUploadBoxFull = apperr.New(apperr.KindForbidden, "upload_box_full", "this box is no longer accepting files")
+	ErrQuotaExceeded = apperr.New(apperr.KindTooLarge, "quota_exceeded", "storage quota exceeded")
+	ErrFileTooLarge  = apperr.New(apperr.KindTooLarge, "file_too_large", "file exceeds the maximum upload size")
 )

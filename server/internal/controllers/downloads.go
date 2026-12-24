@@ -15,7 +15,7 @@ import (
 	"app/internal/storage"
 	"app/internal/zipstream"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/web"
 )
 
 type DownloadsController struct {
@@ -27,24 +27,18 @@ func NewDownloadsController(svc *services.SharesService, store *storage.Storage)
 	return &DownloadsController{svc: svc, storage: store}
 }
 
-// RegisterRoot mounts the binary endpoints.
+// RegisterRoutes mounts the binary endpoints.
 //
 // The public paths deliberately live under /s/ rather than /api/s/, because they
-// are plain browser navigations that must carry the unlock cookie. That puts them
-// outside the auth middleware's /api prefix, which is correct — they authorise on
-// the Share token themselves — but it has to be deliberate.
-//
-// Only the sub-paths are registered. /s/{token} itself is an SPA route and must
-// fall through to index.html; ServeMux prefers the more specific pattern, so
-// registering these does not shadow it.
-func (c *DownloadsController) RegisterRoot(root *fuego.Server) {
-	fuego.GetStd(root, "/s/{token}/all.zip", c.publicZip, fuego.OptionHide())
-	fuego.GetStd(root, "/s/{token}/f/{fileId}", c.publicFile, fuego.OptionHide())
+// are plain browser navigations that must carry the unlock cookie. They authorise
+// on the Share token themselves.
+func (c *DownloadsController) RegisterRoutes(r *web.Router) {
+	r.Handle("GET /s/{token}/all.zip", http.HandlerFunc(c.publicZip), web.Route{Access: web.Public()})
+	r.Handle("GET /s/{token}/f/{fileId}", http.HandlerFunc(c.publicFile), web.Route{Access: web.Public()})
 
-	// The Owner's own downloads, session-authorised because they sit under /api.
 	// An Upload Box's contents are reachable only here, never publicly.
-	fuego.GetStd(root, "/api/shares/{id}/all.zip", c.ownerZip, fuego.OptionHide())
-	fuego.GetStd(root, "/api/shares/{id}/f/{fileId}", c.ownerFile, fuego.OptionHide())
+	r.Handle("GET /api/shares/{id}/all.zip", http.HandlerFunc(c.ownerZip), web.Route{Access: web.SignedIn()})
+	r.Handle("GET /api/shares/{id}/f/{fileId}", http.HandlerFunc(c.ownerFile), web.Route{Access: web.SignedIn()})
 }
 
 func (c *DownloadsController) publicShare(w http.ResponseWriter, r *http.Request) (*models.Share, bool) {
@@ -59,7 +53,7 @@ func (c *DownloadsController) publicShare(w http.ResponseWriter, r *http.Request
 		return nil, false
 	}
 
-	if !c.svc.Unlocked(share, unlockCookieValue(r, share.ID)) {
+	if !c.svc.Unlocked(share, Cookies(r.Cookies()).unlockToken(share.ID)) {
 		http.Error(w, "this share is password protected", http.StatusUnauthorized)
 		return nil, false
 	}
@@ -71,16 +65,13 @@ func (c *DownloadsController) publicShare(w http.ResponseWriter, r *http.Request
 		return nil, false
 	}
 
+	// A page of a different site can show a file of a public link.
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 	return share, true
 }
 
 func (c *DownloadsController) ownerShare(w http.ResponseWriter, r *http.Request) (*models.Share, bool) {
-	user := UserFrom(r.Context())
-	if user == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
-	}
-
+	user, _ := web.UserOf[CurrentUser](r.Context())
 	share, err := c.svc.Owned(user.ID, r.PathValue("id"))
 	if err != nil {
 		http.Error(w, "not found", http.StatusNotFound)

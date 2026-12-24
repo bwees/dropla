@@ -3,6 +3,7 @@ package services
 import (
 	"testing"
 
+	"app/internal/config"
 	"app/internal/database/models"
 	"app/internal/dtos"
 	"app/internal/repositories"
@@ -17,9 +18,6 @@ import (
 func newSharesService(t *testing.T) (*SharesService, *models.User) {
 	t.Helper()
 
-	t.Setenv("UPLOAD_DIR", t.TempDir())
-	t.Setenv("DATABASE_DIR", t.TempDir())
-
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -29,14 +27,10 @@ func newSharesService(t *testing.T) (*SharesService, *models.User) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	store, err := storage.New()
-	if err != nil {
-		t.Fatalf("storage: %v", err)
-	}
-
+	c := config.Config{UploadDir: t.TempDir()}
 	users := repositories.NewUsersRepository(db)
 	shares := repositories.NewSharesRepository(db)
-	svc := NewSharesService(shares, users, store, NewNotifyService(shares))
+	svc := NewSharesService(c, shares, users, storage.New(c), nil)
 
 	user := &models.User{Username: "bwees", PasswordHash: "x"}
 	if err := users.Create(user); err != nil {
@@ -152,7 +146,7 @@ func TestLaterFilesJoinTheShareTheFirstCreated(t *testing.T) {
 func TestPendingWithAShareIsUnaffected(t *testing.T) {
 	svc, user := newSharesService(t)
 
-	box, err := svc.Create(user.ID, dtos.CreateShareDto{Title: "Bids", Mode: string(models.ShareModeUploadBox)})
+	box, err := svc.Create(user.ID, dtos.CreateShareDto{Title: "Bids", Mode: models.ShareModeUploadBox})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

@@ -5,5 +5,5 @@ package dtos
 type InstanceConfigDto struct {
 	// MaxRequestBytes is the largest request body this origin accepts. Zero means
 	// no limit, so an upload need not be split at all.
-	MaxRequestBytes int64 `json:"maxRequestBytes" validate:"required"`
+	MaxRequestBytes int64 `json:"maxRequestBytes"`
 }

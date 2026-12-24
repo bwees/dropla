@@ -4,26 +4,26 @@
 package storage
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 
 	"app/internal/config"
-
-	"go.uber.org/fx"
 )
 
 type Storage struct {
 	root string
 }
 
-func New() (*Storage, error) {
-	root := config.UploadDir()
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, fmt.Errorf("create upload dir: %w", err)
+func New(c config.Config) *Storage { return &Storage{root: c.UploadDir} }
+
+func (s *Storage) OnStart(context.Context) error {
+	if err := os.MkdirAll(s.TusDir(), 0o755); err != nil {
+		return fmt.Errorf("create upload dir: %w", err)
 	}
-	return &Storage{root: root}, nil
+	return nil
 }
 
 // Root is where tusd keeps its own state, alongside the committed blobs.
@@ -126,5 +126,3 @@ func (s *Storage) RemoveShare(shareID string) error {
 func (s *Storage) FreeBytes() (int64, error) {
 	return freeBytes(s.root)
 }
-
-var Module = fx.Provide(New)

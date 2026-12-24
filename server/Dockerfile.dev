@@ -1,4 +1,4 @@
-ARG GO_VERSION=1.26
+ARG GO_VERSION=1.27
 FROM golang:${GO_VERSION}-alpine
 
 # build-base provides a C toolchain; git is needed by `go install`.

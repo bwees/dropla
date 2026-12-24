@@ -10,12 +10,14 @@ import (
 	"app/internal/repositories"
 	"app/internal/tokens"
 
+	"github.com/bwees/gusset/apperr"
 	"golang.org/x/crypto/bcrypt"
 )
 
 const SessionDuration = 30 * 24 * time.Hour
 
 type AuthService struct {
+	config   config.Config
 	users    *repositories.UsersRepository
 	sessions *repositories.SessionsRepository
 	access   *repositories.AccessTokensRepository
@@ -23,12 +25,13 @@ type AuthService struct {
 }
 
 func NewAuthService(
+	c config.Config,
 	users *repositories.UsersRepository,
 	sessions *repositories.SessionsRepository,
 	access *repositories.AccessTokensRepository,
 	shares *repositories.SharesRepository,
 ) *AuthService {
-	return &AuthService{users: users, sessions: sessions, access: access, shares: shares}
+	return &AuthService{config: c, users: users, sessions: sessions, access: access, shares: shares}
 }
 
 func (s *AuthService) SetupRequired() (bool, error) {
@@ -186,6 +189,18 @@ func (s *AuthService) ResetPassword(userID, newPassword string) error {
 	return s.setPassword(userID, newPassword)
 }
 
+// ResetPasswordOf is ResetPassword for the operator, who knows only the name.
+func (s *AuthService) ResetPasswordOf(username, newPassword string) error {
+	user, err := s.users.GetByUsername(username)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return apperr.NotFound("no such user %q", username)
+	}
+	return s.setPassword(user.ID, newPassword)
+}
+
 func (s *AuthService) setPassword(userID, password string) error {
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
@@ -215,9 +230,9 @@ func (s *AuthService) CreateAccessToken(userID, name string) (*dtos.AccessTokenC
 		return nil, err
 	}
 
-	base := config.PublicBaseURL()
+	base := string(s.config.PublicBaseURL)
 	if base == "" {
-		base = "http://localhost:" + config.Port()
+		base = "http://localhost:" + s.config.Port
 	}
 
 	return &dtos.AccessTokenCreatedDto{
@@ -275,5 +290,5 @@ func (s *AuthService) QuotaFor(user *models.User) int64 {
 	if user.QuotaBytes != nil {
 		return *user.QuotaBytes
 	}
-	return config.DefaultUserQuotaBytes()
+	return s.config.DefaultUserQuotaBytes
 }

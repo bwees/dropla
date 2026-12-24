@@ -1,7 +1,9 @@
 package services
 
 import (
+	"context"
 	"crypto/subtle"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -12,28 +14,33 @@ import (
 	"app/internal/repositories"
 	"app/internal/storage"
 	"app/internal/tokens"
+
+	"github.com/bwees/gusset"
 )
 
 type SharesService struct {
+	config  config.Config
 	shares  *repositories.SharesRepository
 	users   *repositories.UsersRepository
 	storage *storage.Storage
-	notify  *NotifyService
+	jobs    *gusset.Jobs
 
 	throttle *guessThrottle
 }
 
 func NewSharesService(
+	c config.Config,
 	shares *repositories.SharesRepository,
 	users *repositories.UsersRepository,
 	store *storage.Storage,
-	notify *NotifyService,
+	jobs *gusset.Jobs,
 ) *SharesService {
 	return &SharesService{
+		config:   c,
 		shares:   shares,
 		users:    users,
 		storage:  store,
-		notify:   notify,
+		jobs:     jobs,
 		throttle: newGuessThrottle(),
 	}
 }
@@ -101,11 +108,6 @@ func (s *SharesService) Owned(ownerID, shareID string) (*models.Share, error) {
 }
 
 func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models.Share, error) {
-	mode := models.ShareMode(dto.Mode)
-	if !mode.Valid() {
-		return nil, ErrNotFound
-	}
-
 	title := strings.TrimSpace(dto.Title)
 	if title == "" {
 		title = "Untitled"
@@ -114,7 +116,7 @@ func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models
 	share := &models.Share{
 		OwnerID:     ownerID,
 		Title:       title,
-		Mode:        mode,
+		Mode:        dto.Mode,
 		AccessToken: tokens.Share(),
 	}
 
@@ -342,7 +344,7 @@ func (s *SharesService) quotaFor(user *models.User) int64 {
 	if user.QuotaBytes != nil {
 		return *user.QuotaBytes
 	}
-	return config.DefaultUserQuotaBytes()
+	return s.config.DefaultUserQuotaBytes
 }
 
 // CheckUploadAllowed enforces every numeric limit before a byte is transferred.
@@ -367,7 +369,7 @@ func (s *SharesService) CheckUploadAllowed(share *models.Share, declaredSize int
 // than to one Share, which is all there is to check for an upload whose Share
 // does not exist yet.
 func (s *SharesService) CheckOwnerUploadAllowed(ownerID string, declaredSize int64) error {
-	if max := config.MaxUploadBytes(); max > 0 && declaredSize > max {
+	if max := s.config.MaxUploadBytes; max > 0 && declaredSize > max {
 		return ErrFileTooLarge
 	}
 
@@ -453,7 +455,7 @@ func (s *SharesService) ShareForPending(p *models.PendingUpload) (*models.Share,
 	}
 	return s.Create(p.OwnerID, dtos.CreateShareDto{
 		Title: p.NewShareTitle,
-		Mode:  string(models.ShareModeSend),
+		Mode:  models.ShareModeSend,
 	})
 }
 
@@ -519,8 +521,11 @@ func (s *SharesService) FilesForSession(sessionID string) ([]models.ShareFile, e
 }
 
 // NotifyArrival sends exactly one notification per upload session.
-func (s *SharesService) NotifyArrival(share *models.Share, fileCount int, label string) {
-	s.notify.UploadBoxArrival(share, fileCount, label)
+func (s *SharesService) NotifyArrival(ctx context.Context, share *models.Share, fileCount int, label string) {
+	arrival := UploadBoxArrival{ShareID: share.ID, Files: fileCount, UploaderLabel: label}
+	if err := s.jobs.Enqueue(ctx, arrival); err != nil {
+		slog.ErrorContext(ctx, "could not queue the notification", "share", share.ID, "error", err)
+	}
 }
 
 func positiveOrNil(v *int) *int {
