@@ -104,6 +104,27 @@ func TestFilesOfOneDropMakeOneShare(t *testing.T) {
 	}
 }
 
+// The process can stop after the file is in its Share and before the database knows
+// it. The browser then continues, so gusset must still find the bytes.
+func TestAnUploadContinuesAfterACrashInSave(t *testing.T) {
+	svc, user := newSharesService(t)
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop"})
+	if err := svc.storage.Commit(path, shareOfDrop(u).ID, u.ID); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	if err := svc.SaveUpload(t.Context(), u, path); err != nil {
+		t.Fatalf("save after the crash: %v", err)
+	}
+	share, err := svc.ShareForUploadSession(user.ID, "drop")
+	if err != nil {
+		t.Fatalf("share: %v", err)
+	}
+	if content, err := os.ReadFile(svc.storage.Path(share.ID, u.ID)); err != nil || string(content) != "hello" {
+		t.Fatalf("the file has %q (err %v)", content, err)
+	}
+}
+
 // A file that cannot move must leave nothing, so that the next attempt starts clean.
 func TestAFailedMoveLeavesNoShare(t *testing.T) {
 	svc, user := newSharesService(t)
@@ -136,5 +157,8 @@ func TestAnUploadIntoADeletedShareGivesItsSpaceBack(t *testing.T) {
 	}
 	if used, err := svc.shares.OwnerUsage(user.ID); err != nil || used != 0 {
 		t.Fatalf("the reservation is still there: %d bytes (err %v)", used, err)
+	}
+	if _, err := os.Stat(svc.storage.ShareDir(box.ID)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the folder of the deleted share is still there (err %v)", err)
 	}
 }

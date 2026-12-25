@@ -5,8 +5,10 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -48,9 +50,9 @@ func (s *Storage) Path(shareID, fileID string) string {
 	return filepath.Join(s.ShareDir(shareID), fileID)
 }
 
-// Commit moves a completed upload into its Share. A rename is attempted first
-// since it is atomic within a filesystem, falling back to a copy when the upload
-// directory spans devices.
+// Commit puts a completed upload into its Share. It keeps src if it can, because the
+// process can stop before the database knows the file, and the upload then continues
+// from src. A second call for the same file changes nothing.
 func (s *Storage) Commit(src, shareID, fileID string) error {
 	if err := os.MkdirAll(s.ShareDir(shareID), 0o755); err != nil {
 		return err
@@ -61,31 +63,36 @@ func (s *Storage) Commit(src, shareID, fileID string) error {
 	}
 
 	dst := s.Path(shareID, fileID)
+	if err := os.Link(src, dst); err == nil || errors.Is(err, fs.ErrExist) {
+		return nil
+	}
+	// Some network drives have no hard links. A copy of a large file is slow, so it is
+	// only for a Share on a different drive.
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
+	return copyFile(src, dst)
+}
 
+// copyFile gives the copy its name last, so that dst is always complete.
+func copyFile(src, dst string) error {
 	in, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
 
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, blobPermissions)
+	part := dst + ".part"
+	out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, blobPermissions)
 	if err != nil {
 		return err
 	}
-
-	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		os.Remove(dst)
+	_, err = io.Copy(out, in)
+	if err := errors.Join(err, out.Close()); err != nil {
+		os.Remove(part)
 		return err
 	}
-	if err := out.Close(); err != nil {
-		os.Remove(dst)
-		return err
-	}
-	return os.Remove(src)
+	return os.Rename(part, dst)
 }
 
 // Write streams a reader straight to a Share, used by the CLI path where there

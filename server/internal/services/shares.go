@@ -435,27 +435,31 @@ func (s *SharesService) CancelUpload(_ context.Context, upload models.PendingUpl
 	return s.shares.DeletePendingUpload(upload.ID)
 }
 
-// SaveUpload moves a complete upload into its Share. It can run again for the same
+// SaveUpload puts a complete upload into its Share. It can run again for the same
 // upload, and at the same time for two files of one drop.
 func (s *SharesService) SaveUpload(ctx context.Context, upload models.PendingUpload, path string) error {
 	var created *models.Share
 	if upload.ShareID == "" {
 		created = shareOfDrop(upload)
 		upload.ShareID = created.ID
-	} else if share, err := s.shares.Get(upload.ShareID); err != nil {
-		return err
-	} else if share == nil {
-		return errors.Join(ErrShareNotFound, s.CancelUpload(ctx, upload))
 	}
-
-	return s.shares.SaveFile(created, fileOf(upload), func() error {
-		return s.storage.Commit(path, upload.ShareID, upload.ID)
-	})
+	if err := s.storage.Commit(path, upload.ShareID, upload.ID); err != nil {
+		return err
+	}
+	return s.save(ctx, created, upload)
 }
 
 // SaveStored records a file whose blob is already in its Share.
-func (s *SharesService) SaveStored(upload models.PendingUpload) error {
-	return s.shares.SaveFile(nil, fileOf(upload), func() error { return nil })
+func (s *SharesService) SaveStored(ctx context.Context, upload models.PendingUpload) error {
+	return s.save(ctx, nil, upload)
+}
+
+func (s *SharesService) save(ctx context.Context, created *models.Share, upload models.PendingUpload) error {
+	saved, err := s.shares.SaveFile(created, fileOf(upload))
+	if err != nil || saved {
+		return err
+	}
+	return errors.Join(ErrShareNotFound, s.storage.RemoveShare(upload.ShareID), s.CancelUpload(ctx, upload))
 }
 
 // shareOfDrop is the Share for files that started without one, so that a Share only

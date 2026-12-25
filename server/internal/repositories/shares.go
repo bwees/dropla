@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"errors"
 	"time"
 
 	"app/internal/database/models"
@@ -65,24 +66,28 @@ func (r *SharesRepository) IncrementDownloads(id string) error {
 }
 
 // SaveFile adds a file and ends its reservation. newShare is nil for a Share that
-// exists. move runs last, so that a failure changes nothing. A second call for the
-// same file or the same Share keeps the rows of the first one.
-func (r *SharesRepository) SaveFile(newShare *models.Share, f *models.ShareFile, move func() error) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
+// exists, and false is the answer if that one is gone. A second call for the same
+// file or the same Share keeps the rows of the first one.
+func (r *SharesRepository) SaveFile(newShare *models.Share, f *models.ShareFile) (bool, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
 		once := clause.OnConflict{DoNothing: true}
 		if newShare != nil {
 			if err := tx.Clauses(once).Create(newShare).Error; err != nil {
 				return err
 			}
 		}
+		if err := tx.Take(&models.Share{}, "id = ?", f.ShareID).Error; err != nil {
+			return err
+		}
 		if err := tx.Clauses(once).Create(f).Error; err != nil {
 			return err
 		}
-		if err := tx.Delete(&models.PendingUpload{}, "id = ?", f.ID).Error; err != nil {
-			return err
-		}
-		return move()
+		return tx.Delete(&models.PendingUpload{}, "id = ?", f.ID).Error
 	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (r *SharesRepository) GetFile(shareID, fileID string) (*models.ShareFile, error) {
