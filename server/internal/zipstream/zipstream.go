@@ -61,7 +61,7 @@ func Size(entries []Entry) int64 {
 		_ = archive.Close()
 
 		entry, tail := int64(directoryEntry+len(header.Name)+len(header.Extra)), int64(end)
-		if len(header.Extra) > extra || offset+written.bytes >= max32 {
+		if len(header.Extra) > extra || offset+written.bytes-entry-tail >= max32 {
 			tail += zip64End
 			isZip64 = true
 		}

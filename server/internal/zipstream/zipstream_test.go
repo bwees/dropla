@@ -127,6 +127,7 @@ func TestSizeIsExactForLargeArchives(t *testing.T) {
 		"one file above the limit":           {entry("a", 4*gib+1, mod)},
 		"one file at the limit":              {entry("a", max32, mod)},
 		"one file below the limit":           {entry("a", max32-1, mod)},
+		"a directory that starts below it":   {entry("a", max32-156, mod), entry("b", 50, mod), entry("c", 1, mod)},
 		"files that start above the limit":   {entry("a", 3*gib, mod), entry("b", 2*gib, mod), entry("c", 1, mod)},
 		"more files than a 16-bit count has": many,
 	} {
