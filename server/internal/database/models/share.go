@@ -58,6 +58,9 @@ type Share struct {
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
+	// DropSessionID is the upload session that created this Share, or empty.
+	DropSessionID string `gorm:"index" json:"dropSessionId"`
+
 	Files []ShareFile `gorm:"foreignKey:ShareID" json:"files"`
 }
 

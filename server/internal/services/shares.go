@@ -459,7 +459,7 @@ func (s *SharesService) SaveStored(ctx context.Context, upload models.PendingUpl
 	var created *models.Share
 	if upload.NewShare {
 		created = newShare(upload.OwnerID, dtos.CreateShareDto{Title: upload.NewShareTitle, Mode: models.ShareModeSend})
-		created.ID = upload.ShareID
+		created.ID, created.DropSessionID = upload.ShareID, upload.UploadSessionID
 	}
 	saved, err := s.shares.SaveFile(upload, created, fileOf(upload))
 	if err != nil || saved {
@@ -483,11 +483,11 @@ func fileOf(upload models.PendingUpload) *models.ShareFile {
 
 // ShareForUploadSession is how a client learns which Share its drop created.
 func (s *SharesService) ShareForUploadSession(ownerID, sessionID string) (*models.Share, error) {
-	share, err := s.shares.ShareForUploadSession(sessionID)
+	share, err := s.shares.ShareForUploadSession(ownerID, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if share == nil || share.OwnerID != ownerID {
+	if share == nil {
 		return nil, ErrShareNotFound
 	}
 	return share, nil

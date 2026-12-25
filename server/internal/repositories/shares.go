@@ -119,15 +119,15 @@ func (r *SharesRepository) FilesForSession(sessionID string) ([]models.ShareFile
 
 // ShareForUploadSession resolves the Share one drop's files landed in, which for
 // a drop that created its own Share is the only way back to it: the client knew
-// no Share when it started. Nil when nothing landed.
-func (r *SharesRepository) ShareForUploadSession(sessionID string) (*models.Share, error) {
-	f := models.ShareFile{}
-	file, err := notFoundAsNil(&f, r.db.Order("uploaded_at").
-		First(&f, "upload_session_id = ?", sessionID).Error)
-	if err != nil || file == nil {
-		return nil, err
-	}
-	return r.Get(file.ShareID)
+// no Share when it started. Nil when nothing landed. A client can use the session
+// also for a different Share, so the one of the drop comes first.
+func (r *SharesRepository) ShareForUploadSession(ownerID, sessionID string) (*models.Share, error) {
+	s := models.Share{}
+	return notFoundAsNil(&s, r.db.Preload("Files").
+		Joins("JOIN share_file ON share_file.share_id = share.id AND share_file.upload_session_id = ?", sessionID).
+		Where("share.owner_id = ?", ownerID).
+		Order(clause.OrderBy{Expression: gorm.Expr("share.drop_session_id IS ? DESC, share_file.uploaded_at", sessionID)}).
+		Take(&s).Error)
 }
 
 // ShareUsage reports the committed bytes and file count of one Share, used for
@@ -209,13 +209,8 @@ func (r *SharesRepository) CreatePendingUpload(p *models.PendingUpload) error {
 func (r *SharesRepository) CreatePendingUploadOfDrop(p *models.PendingUpload) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var used []string
-		err := tx.Raw(`SELECT share_id FROM (
-				SELECT share_id, created_at AS since FROM pending_upload
-				WHERE new_share AND owner_id = @owner AND upload_session_id = @session
-				UNION ALL
-				SELECT share.id, share_file.uploaded_at FROM share JOIN share_file ON share_file.share_id = share.id
-				WHERE share.owner_id = @owner AND share_file.upload_session_id = @session
-			) ORDER BY since LIMIT 1`,
+		err := tx.Raw(`SELECT share_id FROM pending_upload WHERE new_share AND owner_id = @owner AND upload_session_id = @session
+			UNION SELECT id FROM share WHERE owner_id = @owner AND drop_session_id = @session`,
 			sql.Named("owner", p.OwnerID), sql.Named("session", p.UploadSessionID)).Scan(&used).Error
 		if err != nil {
 			return err

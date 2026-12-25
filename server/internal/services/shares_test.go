@@ -210,25 +210,28 @@ func TestADeletionDoesNotTouchTheNextShareOfADrop(t *testing.T) {
 	}
 }
 
-// A client can use one session for a drop and then for a Share that exists.
+// A client can use one session for a drop and for a Share that exists.
 func TestADropKeepsItsShareNextToAnUploadIntoADifferentOne(t *testing.T) {
 	svc, user := newSharesService(t)
 	drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
-	first, path := upload(t, svc, drop)
-	if err := svc.SaveUpload(t.Context(), first, path); err != nil {
-		t.Fatalf("save the first file: %v", err)
-	}
 	other := &models.Share{ID: "0", AccessToken: "other", OwnerID: user.ID, Mode: models.ShareModeSend}
 	if err := svc.shares.Create(other); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+	first, firstPath := upload(t, svc, drop)
 	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, ShareID: other.ID, UploadSessionID: "drop"})
 	if err := svc.SaveUpload(t.Context(), u, path); err != nil {
 		t.Fatalf("save into the other share: %v", err)
 	}
+	if err := svc.SaveUpload(t.Context(), first, firstPath); err != nil {
+		t.Fatalf("save the first file: %v", err)
+	}
 
 	if next, _ := upload(t, svc, drop); next.ShareID != first.ShareID {
 		t.Errorf("the next file goes to %s, want %s", next.ShareID, first.ShareID)
+	}
+	if found, err := svc.ShareForUploadSession(user.ID, "drop"); err != nil || found.ID != first.ShareID {
+		t.Errorf("the session has the share %+v, want %s (err %v)", found, first.ShareID, err)
 	}
 }
 
