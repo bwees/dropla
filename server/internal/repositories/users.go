@@ -5,99 +5,97 @@ import (
 	"errors"
 	"time"
 
+	"app/internal/database"
 	"app/internal/database/models"
 
 	"github.com/bwees/gusset/apperr"
-	"gorm.io/gorm"
+	"github.com/skudra-go/ant"
 )
 
 type UsersRepository struct {
-	db *gorm.DB
+	db *models.Tables
 }
 
-func NewUsersRepository(db *gorm.DB) *UsersRepository {
-	return &UsersRepository{db: db}
+func NewUsersRepository(db *database.DB) *UsersRepository {
+	return &UsersRepository{db: db.Tables}
 }
 
 // notFoundAsNil lets callers distinguish "absent" from "failed" without
-// inspecting driver errors at every call site.
+// inspecting ORM errors at every call site.
 func notFoundAsNil[T any](out *T, err error) (*T, error) {
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, err
+	if errors.Is(err, ant.ErrNotFound) {
+		return nil, nil
 	}
-	return out, nil
+	return out, err
 }
 
 func (r *UsersRepository) Create(user *models.User) error {
-	return r.db.Create(user).Error
+	return r.db.Users.Insert(context.Background(), user)
 }
 
 func (r *UsersRepository) Count() (int64, error) {
-	var count int64
-	err := r.db.Model(&models.User{}).Count(&count).Error
-	return count, err
+	return r.db.Users.Count(context.Background())
 }
 
-func (r *UsersRepository) List() ([]models.User, error) {
-	users := []models.User{}
-	err := r.db.Order("username").Find(&users).Error
-	return users, err
+func (r *UsersRepository) List() ([]*models.User, error) {
+	return r.db.Users.OrderBy(&models.Users.Username).All(context.Background())
 }
 
 func (r *UsersRepository) GetByUsername(username string) (*models.User, error) {
-	user := models.User{}
-	return notFoundAsNil(&user, r.db.First(&user, "username = ?", username).Error)
+	return notFoundAsNil(r.db.Users.Where(ant.Eq(&models.Users.Username, username)).First(context.Background()))
 }
 
 func (r *UsersRepository) GetByID(id string) (*models.User, error) {
-	user := models.User{}
-	return notFoundAsNil(&user, r.db.First(&user, "id = ?", id).Error)
+	return notFoundAsNil(r.db.Users.Find(context.Background(), id))
 }
 
 func (r *UsersRepository) UpdatePassword(id, hash string) error {
-	return r.db.Model(&models.User{}).Where("id = ?", id).Update("password_hash", hash).Error
+	_, err := r.db.Users.Where(ant.Eq(&models.Users.ID, id)).
+		Update(context.Background(), ant.Set(&models.Users.PasswordHash, hash))
+	return err
 }
 
 // UpgradePassword keeps a password that somebody set after the caller read old.
 func (r *UsersRepository) UpgradePassword(id, old, hash string) error {
-	return r.db.Model(&models.User{}).Where("id = ? AND password_hash = ?", id, old).Update("password_hash", hash).Error
+	_, err := r.db.Users.Where(ant.Eq(&models.Users.ID, id), ant.Eq(&models.Users.PasswordHash, old)).
+		Update(context.Background(), ant.Set(&models.Users.PasswordHash, hash))
+	return err
 }
 
 func (r *UsersRepository) UpdateQuota(id string, quota *int64) error {
-	return r.db.Model(&models.User{}).Where("id = ?", id).Update("quota_bytes", quota).Error
+	_, err := r.db.Users.Where(ant.Eq(&models.Users.ID, id)).
+		Update(context.Background(), ant.Set(&models.Users.QuotaBytes, quota))
+	return err
 }
 
 func (r *UsersRepository) Delete(id string) error {
-	return r.db.Delete(&models.User{}, "id = ?", id).Error
+	_, err := r.db.Users.Where(ant.Eq(&models.Users.ID, id)).Delete(context.Background())
+	return err
 }
 
 type SessionsRepository struct {
-	db *gorm.DB
+	db *models.Tables
 }
 
-func NewSessionsRepository(db *gorm.DB) *SessionsRepository {
-	return &SessionsRepository{db: db}
+func NewSessionsRepository(db *database.DB) *SessionsRepository {
+	return &SessionsRepository{db: db.Tables}
 }
 
 func (r *SessionsRepository) Create(ctx context.Context, s *models.Session) error {
-	s.ExpiresAt = s.StartedAt.Add(models.SessionLifetime)
-	return r.db.WithContext(ctx).Create(s).Error
+	return r.db.Sessions.InsertOnly(ctx, s)
 }
 
 func (r *SessionsRepository) ByTokenHash(ctx context.Context, hash string) (*models.Session, error) {
-	s := models.Session{}
-	err := r.db.WithContext(ctx).Preload("User").Take(&s, "token_hash = ?", hash).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	s, err := r.db.Sessions.IncludeOne(&models.Sessions.User).Find(ctx, hash)
+	if errors.Is(err, ant.ErrNotFound) {
 		err = apperr.NotFound("session not found")
 	}
-	return &s, err
+	return s, err
 }
 
 func (r *SessionsRepository) Touch(ctx context.Context, hash string, usedAt time.Time) error {
-	return r.db.WithContext(ctx).Model(&models.Session{}).Where("token_hash = ?", hash).Update("used_at", usedAt).Error
+	_, err := r.db.Sessions.Where(ant.Eq(&models.Sessions.TokenHash, hash)).Update(ctx, ant.Set(&models.Sessions.UsedAt, usedAt))
+	return err
 }
 
 func (r *SessionsRepository) Delete(ctx context.Context, sessions ...*models.Session) error {
@@ -105,50 +103,58 @@ func (r *SessionsRepository) Delete(ctx context.Context, sessions ...*models.Ses
 	for i, s := range sessions {
 		hashes[i] = s.TokenHash
 	}
-	return r.db.WithContext(ctx).Delete(&models.Session{}, "token_hash IN ?", hashes).Error
+	_, err := r.db.Sessions.Where(ant.In(&models.Sessions.TokenHash, hashes...)).Delete(ctx)
+	return err
 }
 
 func (r *SessionsRepository) DeleteOld(ctx context.Context, usedAt, startedAt time.Time) error {
-	return r.db.WithContext(ctx).Delete(&models.Session{}, "used_at < ? OR started_at < ?", usedAt, startedAt).Error
+	old := ant.Or(ant.Lt(&models.Sessions.UsedAt, usedAt), ant.Lt(&models.Sessions.StartedAt, startedAt))
+	_, err := r.db.Sessions.Where(old).Delete(ctx)
+	return err
 }
 
 func (r *SessionsRepository) DeleteForUser(userID string) error {
-	return r.db.Delete(&models.Session{}, "user_id = ?", userID).Error
+	_, err := r.db.Sessions.Where(ant.Eq(&models.Sessions.UserID, userID)).Delete(context.Background())
+	return err
 }
 
 type AccessTokensRepository struct {
-	db *gorm.DB
+	db *models.Tables
 }
 
-func NewAccessTokensRepository(db *gorm.DB) *AccessTokensRepository {
-	return &AccessTokensRepository{db: db}
+func NewAccessTokensRepository(db *database.DB) *AccessTokensRepository {
+	return &AccessTokensRepository{db: db.Tables}
 }
 
 func (r *AccessTokensRepository) Create(t *models.AccessToken) error {
-	return r.db.Create(t).Error
+	return r.db.AccessTokens.Insert(context.Background(), t)
 }
 
-func (r *AccessTokensRepository) ListForUser(userID string) ([]models.AccessToken, error) {
-	out := []models.AccessToken{}
-	err := r.db.Where("user_id = ?", userID).Order("created_at desc").Find(&out).Error
-	return out, err
+func (r *AccessTokensRepository) ListForUser(userID string) ([]*models.AccessToken, error) {
+	return r.db.AccessTokens.Where(ant.Eq(&models.AccessTokens.UserID, userID)).
+		OrderByDesc(&models.AccessTokens.CreatedAt).All(context.Background())
 }
 
 func (r *AccessTokensRepository) GetByHash(hash string) (*models.AccessToken, error) {
-	t := models.AccessToken{}
-	return notFoundAsNil(&t, r.db.First(&t, "token_hash = ?", hash).Error)
+	return notFoundAsNil(r.db.AccessTokens.Where(ant.Eq(&models.AccessTokens.TokenHash, hash)).
+		First(context.Background()))
 }
 
 func (r *AccessTokensRepository) TouchLastUsed(id string) error {
 	now := time.Now()
-	return r.db.Model(&models.AccessToken{}).Where("id = ?", id).Update("last_used_at", now).Error
+	_, err := r.db.AccessTokens.Where(ant.Eq(&models.AccessTokens.ID, id)).
+		Update(context.Background(), ant.Set(&models.AccessTokens.LastUsedAt, &now))
+	return err
 }
 
 func (r *AccessTokensRepository) Delete(userID, id string) (bool, error) {
-	res := r.db.Delete(&models.AccessToken{}, "id = ? AND user_id = ?", id, userID)
-	return res.RowsAffected > 0, res.Error
+	n, err := r.db.AccessTokens.
+		Where(ant.Eq(&models.AccessTokens.ID, id), ant.Eq(&models.AccessTokens.UserID, userID)).
+		Delete(context.Background())
+	return n > 0, err
 }
 
 func (r *AccessTokensRepository) DeleteForUser(userID string) error {
-	return r.db.Delete(&models.AccessToken{}, "user_id = ?", userID).Error
+	_, err := r.db.AccessTokens.Where(ant.Eq(&models.AccessTokens.UserID, userID)).Delete(context.Background())
+	return err
 }

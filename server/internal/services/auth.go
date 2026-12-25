@@ -75,7 +75,7 @@ func (s *AuthService) createUser(username, password string, isAdmin bool) (*mode
 	return user, nil
 }
 
-func (s *AuthService) ListUsers() ([]models.User, error) { return s.users.List() }
+func (s *AuthService) ListUsers() ([]*models.User, error) { return s.users.List() }
 
 // DeleteUser cascades to the account's Shares, their files and their blobs.
 // Links the user handed out stop working, and none of it is recoverable — the
@@ -201,7 +201,7 @@ func (s *AuthService) CreateAccessToken(userID, name, origin string) (*dtos.Acce
 	}, nil
 }
 
-func (s *AuthService) ListAccessTokens(userID string) ([]models.AccessToken, error) {
+func (s *AuthService) ListAccessTokens(userID string) ([]*models.AccessToken, error) {
 	return s.access.ListForUser(userID)
 }
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/bwees/gusset"
 	"github.com/bwees/gusset/gussettest"
+	"github.com/skudra-go/ant"
 )
 
 const (
@@ -247,7 +248,7 @@ func TestAFailedNotificationIsOnTheShare(t *testing.T) {
 func TestTheSweepRunsAtStartup(t *testing.T) {
 	dir := t.TempDir()
 	keepDatabase := func(c *config.Config) { c.DatabaseDir = dir }
-	expired := func(client *gussettest.App) []models.Share {
+	expired := func(client *gussettest.App) []*models.Share {
 		shares, err := client.Get[*repositories.SharesRepository]().SweepableShares(0)
 		if err != nil {
 			t.Fatal(err)
@@ -258,7 +259,7 @@ func TestTheSweepRunsAtStartup(t *testing.T) {
 	t.Run("first process", func(t *testing.T) {
 		a := start(t, keepDatabase)
 		past := time.Now().Add(-365 * 24 * time.Hour)
-		if err := a.Get[*repositories.SharesRepository]().Update(a.box().ID, map[string]any{"expires_at": past}); err != nil {
+		if err := a.Get[*repositories.SharesRepository]().Update(a.box().ID, ant.Set(&models.Shares.ExpiresAt, &past)); err != nil {
 			t.Fatal(err)
 		}
 		if len(expired(a.App)) != 1 {

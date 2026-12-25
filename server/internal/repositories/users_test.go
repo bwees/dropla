@@ -11,11 +11,15 @@ import (
 
 // An administrator can reset a password while its owner signs in with the old one.
 func TestAnUpgradeDoesNotReplaceANewPassword(t *testing.T) {
-	db, err := database.Open(config.Config{DatabaseDir: t.TempDir()})
+	pool, err := database.Open(config.Config{DatabaseDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := database.NewTables(db).Migrate(t.Context()); err != nil {
+	db, err := database.New(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Migrate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	users := repositories.NewUsersRepository(db)

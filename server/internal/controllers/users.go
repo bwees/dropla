@@ -37,8 +37,8 @@ func (c *UsersController) list(context.Context, gusset.None) ([]dtos.UserDto, er
 	}
 
 	out := make([]dtos.UserDto, len(users))
-	for i := range users {
-		out[i] = userDto(&users[i])
+	for i, user := range users {
+		out[i] = userDto(user)
 	}
 	return out, nil
 }

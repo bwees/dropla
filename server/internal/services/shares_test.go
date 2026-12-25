@@ -20,11 +20,15 @@ func newSharesService(t *testing.T) (*SharesService, *models.User) {
 	t.Helper()
 
 	c := config.Config{DatabaseDir: t.TempDir(), UploadDir: t.TempDir()}
-	db, err := database.Open(c)
+	pool, err := database.Open(c)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := database.NewTables(db).Migrate(t.Context()); err != nil {
+	db, err := database.New(pool)
+	if err != nil {
+		t.Fatalf("read the models: %v", err)
+	}
+	if err := db.Migrate(t.Context()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 

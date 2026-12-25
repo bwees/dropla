@@ -52,7 +52,7 @@ var dropla = gusset.Module{
 			repositories.NewSharesRepository,
 		},
 		Storage:  {storage.New},
-		Database: {database.Open, database.SQL, database.NewTables},
+		Database: {database.Open, database.New},
 	},
 }
 

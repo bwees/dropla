@@ -1,0 +1,431 @@
+{
+  "format": 1,
+  "dialect": "sqlite",
+  "latest": "0001_create_tables",
+  "tables": [
+    {
+      "name": "access_token",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "user_id",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "token_hash",
+          "type": "text"
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "last_used_at",
+          "type": "datetime",
+          "nullable": true
+        }
+      ],
+      "primaryKey": {
+        "name": "access_token_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "access_token_token_hash_idx",
+          "parts": [
+            {
+              "column": "token_hash"
+            }
+          ],
+          "unique": true
+        },
+        {
+          "name": "access_token_user_id_idx",
+          "parts": [
+            {
+              "column": "user_id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "pending_upload",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "owner_id",
+          "type": "text"
+        },
+        {
+          "name": "share_id",
+          "type": "text"
+        },
+        {
+          "name": "new_share",
+          "type": "boolean"
+        },
+        {
+          "name": "new_share_title",
+          "type": "text"
+        },
+        {
+          "name": "declared_size",
+          "type": "integer"
+        },
+        {
+          "name": "upload_session_id",
+          "type": "text"
+        },
+        {
+          "name": "by_owner",
+          "type": "boolean"
+        },
+        {
+          "name": "uploader_label",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "content_type",
+          "type": "text"
+        },
+        {
+          "name": "resumable",
+          "type": "boolean"
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        }
+      ],
+      "primaryKey": {
+        "name": "pending_upload_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "pending_upload_owner_id_idx",
+          "parts": [
+            {
+              "column": "owner_id"
+            }
+          ]
+        },
+        {
+          "name": "pending_upload_share_id_idx",
+          "parts": [
+            {
+              "column": "share_id"
+            }
+          ]
+        },
+        {
+          "name": "pending_upload_upload_session_id_idx",
+          "parts": [
+            {
+              "column": "upload_session_id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "session",
+      "columns": [
+        {
+          "name": "token_hash",
+          "type": "text"
+        },
+        {
+          "name": "started_at",
+          "type": "datetime"
+        },
+        {
+          "name": "used_at",
+          "type": "datetime"
+        },
+        {
+          "name": "user_id",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "session_pkey",
+        "columns": [
+          "token_hash"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "session_user_id_idx",
+          "parts": [
+            {
+              "column": "user_id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "share",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "owner_id",
+          "type": "text"
+        },
+        {
+          "name": "title",
+          "type": "text"
+        },
+        {
+          "name": "mode",
+          "type": "text"
+        },
+        {
+          "name": "access_token",
+          "type": "text"
+        },
+        {
+          "name": "password",
+          "type": "text"
+        },
+        {
+          "name": "unlock_token",
+          "type": "text"
+        },
+        {
+          "name": "expires_at",
+          "type": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "max_downloads",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "downloads",
+          "type": "integer"
+        },
+        {
+          "name": "max_files",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "max_bytes",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "notify_url",
+          "type": "text"
+        },
+        {
+          "name": "notify_enabled",
+          "type": "boolean"
+        },
+        {
+          "name": "notify_last_error",
+          "type": "text"
+        },
+        {
+          "name": "notify_last_error_at",
+          "type": "datetime",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        },
+        {
+          "name": "updated_at",
+          "type": "datetime"
+        },
+        {
+          "name": "drop_session_id",
+          "type": "text"
+        }
+      ],
+      "primaryKey": {
+        "name": "share_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "share_access_token_idx",
+          "parts": [
+            {
+              "column": "access_token"
+            }
+          ],
+          "unique": true
+        },
+        {
+          "name": "share_drop_session_id_idx",
+          "parts": [
+            {
+              "column": "drop_session_id"
+            }
+          ]
+        },
+        {
+          "name": "share_owner_id_idx",
+          "parts": [
+            {
+              "column": "owner_id"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "share_file",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "share_id",
+          "type": "text"
+        },
+        {
+          "name": "name",
+          "type": "text"
+        },
+        {
+          "name": "size",
+          "type": "integer"
+        },
+        {
+          "name": "content_type",
+          "type": "text"
+        },
+        {
+          "name": "by_owner",
+          "type": "boolean"
+        },
+        {
+          "name": "uploader_label",
+          "type": "text"
+        },
+        {
+          "name": "upload_session_id",
+          "type": "text"
+        },
+        {
+          "name": "uploaded_at",
+          "type": "datetime"
+        }
+      ],
+      "primaryKey": {
+        "name": "share_file_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "share_file_share_id_idx",
+          "parts": [
+            {
+              "column": "share_id"
+            }
+          ]
+        },
+        {
+          "name": "share_file_upload_session_id_idx",
+          "parts": [
+            {
+              "column": "upload_session_id"
+            }
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "share_file_share_id_fkey",
+          "columns": [
+            "share_id"
+          ],
+          "refTable": "share",
+          "refColumns": [
+            "id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "user",
+      "columns": [
+        {
+          "name": "id",
+          "type": "text"
+        },
+        {
+          "name": "username",
+          "type": "text"
+        },
+        {
+          "name": "password_hash",
+          "type": "text"
+        },
+        {
+          "name": "is_admin",
+          "type": "boolean"
+        },
+        {
+          "name": "quota_bytes",
+          "type": "integer",
+          "nullable": true
+        },
+        {
+          "name": "created_at",
+          "type": "datetime"
+        }
+      ],
+      "primaryKey": {
+        "name": "user_pkey",
+        "columns": [
+          "id"
+        ]
+      },
+      "indexes": [
+        {
+          "name": "user_username_idx",
+          "parts": [
+            {
+              "column": "username"
+            }
+          ],
+          "unique": true
+        }
+      ]
+    }
+  ]
+}

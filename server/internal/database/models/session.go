@@ -4,46 +4,38 @@ import (
 	"time"
 
 	"github.com/bwees/gusset/session"
+	"github.com/skudra-go/ant"
 )
 
-const (
-	SessionLifetime = 30 * 24 * time.Hour
-
-	sessionTable = "session"
-)
+const SessionLifetime = 30 * 24 * time.Hour
 
 type Session struct {
 	session.Fields
 	UserID string
 	User   *User
-	// ExpiresAt is for a version of dropla without StartedAt, which still reads
-	// this table after a rollback.
-	ExpiresAt time.Time
 }
 
-func (Session) TableName() string { return sessionTable }
-
-// SessionTable is Session for the migration, because session.Fields has no keys.
-type SessionTable struct {
-	TokenHash string    `gorm:"primaryKey"`
-	UserID    string    `gorm:"index;not null"`
-	ExpiresAt time.Time `gorm:"not null"`
-	StartedAt *time.Time
-	UsedAt    *time.Time
+func (Session) Configure(b *ant.ModelBuilder[Session]) {
+	b.Table("session")
+	b.Key(&Sessions.TokenHash)
+	b.BelongsTo(&Sessions.User).NoForeignKey()
+	b.Index(&Sessions.UserID)
 }
-
-func (SessionTable) TableName() string { return sessionTable }
 
 // AccessToken authorises CLI uploads. Kept separate from the password so a
 // leaked script credential can be revoked on its own — changing a password drops
 // every session, which would otherwise be the only remedy.
 type AccessToken struct {
-	ID         string     `gorm:"primaryKey" json:"id"`
-	UserID     string     `gorm:"index;not null" json:"-"`
-	Name       string     `gorm:"not null" json:"name"`
-	TokenHash  string     `gorm:"uniqueIndex;not null" json:"-"`
+	ID         string     `json:"id"`
+	UserID     string     `json:"-"`
+	Name       string     `json:"name"`
+	TokenHash  string     `json:"-"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
-func (AccessToken) TableName() string { return "access_token" }
+func (AccessToken) Configure(b *ant.ModelBuilder[AccessToken]) {
+	b.Table("access_token")
+	b.Index(&AccessTokens.UserID)
+	b.Index(&AccessTokens.TokenHash).Unique()
+}

@@ -4,7 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"gorm.io/gorm"
+	"github.com/skudra-go/ant"
 )
 
 // ShareMode is exclusive and immutable once a Share exists.
@@ -24,15 +24,15 @@ const (
 func (ShareMode) Values() []ShareMode { return []ShareMode{ShareModeSend, ShareModeUploadBox} }
 
 type Share struct {
-	ID      string    `gorm:"primaryKey" json:"id"`
-	OwnerID string    `gorm:"index;not null" json:"ownerId"`
-	Title   string    `gorm:"not null" json:"title"`
-	Mode    ShareMode `gorm:"not null" json:"mode"`
+	ID      string    `json:"id"`
+	OwnerID string    `json:"ownerId"`
+	Title   string    `json:"title"`
+	Mode    ShareMode `json:"mode"`
 
 	// AccessToken is the public capability, and the only one of these that ever
 	// appears in a URL. Rotating it revokes every distributed copy of the link
 	// while the Share, its files and its stats survive.
-	AccessToken string `gorm:"uniqueIndex;not null" json:"-"`
+	AccessToken string `json:"-"`
 
 	// Password is stored in the clear, deliberately, so an owner can look up what
 	// they set on a share. Anyone with database or backup access can therefore read
@@ -45,13 +45,13 @@ type Share struct {
 
 	ExpiresAt    *time.Time `json:"expiresAt,omitempty"`
 	MaxDownloads *int       `json:"maxDownloads,omitempty"`
-	Downloads    int        `gorm:"not null;default:0" json:"downloads"`
+	Downloads    int        `json:"downloads"`
 
 	MaxFiles *int   `json:"maxFiles,omitempty"`
 	MaxBytes *int64 `json:"maxBytes,omitempty"`
 
 	NotifyURL         string     `json:"notifyUrl"`
-	NotifyEnabled     bool       `gorm:"not null;default:false" json:"notifyEnabled"`
+	NotifyEnabled     bool       `json:"notifyEnabled"`
 	NotifyLastError   string     `json:"notifyLastError"`
 	NotifyLastErrorAt *time.Time `json:"notifyLastErrorAt,omitempty"`
 
@@ -59,19 +59,18 @@ type Share struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 
 	// DropSessionID is the upload session that created this Share, or empty.
-	DropSessionID string `gorm:"index" json:"dropSessionId"`
+	DropSessionID string `json:"dropSessionId"`
 
-	Files []ShareFile `gorm:"foreignKey:ShareID" json:"files"`
+	Files []ShareFile `json:"files"`
 }
 
-func (s *Share) BeforeCreate(*gorm.DB) error {
-	if s.ID == "" {
-		s.ID = uuid.NewString()
-	}
-	return nil
+func (Share) Configure(b *ant.ModelBuilder[Share]) {
+	b.Table("share")
+	ant.GenerateKey(b, &Shares.ID, uuid.NewString)
+	b.Index(&Shares.OwnerID)
+	b.Index(&Shares.AccessToken).Unique()
+	b.Index(&Shares.DropSessionID)
 }
-
-func (Share) TableName() string { return "share" }
 
 func (s *Share) HasPassword() bool { return s.Password != "" }
 

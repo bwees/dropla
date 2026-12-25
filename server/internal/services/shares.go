@@ -17,6 +17,7 @@ import (
 	"app/internal/tokens"
 
 	"github.com/bwees/gusset"
+	"github.com/skudra-go/ant"
 )
 
 type SharesService struct {
@@ -90,7 +91,7 @@ func (t *guessThrottle) succeed(shareID string) {
 	delete(t.failures, shareID)
 }
 
-func (s *SharesService) List(ownerID string) ([]models.Share, error) {
+func (s *SharesService) List(ownerID string) ([]*models.Share, error) {
 	return s.shares.ListForOwner(ownerID)
 }
 
@@ -155,54 +156,55 @@ func (s *SharesService) Update(ownerID, shareID string, dto dtos.UpdateShareDto)
 		return nil, err
 	}
 
-	fields := map[string]any{}
+	var fields []ant.Assignment
 
 	if dto.Title != nil {
 		if title := strings.TrimSpace(*dto.Title); title != "" {
-			fields["title"] = title
+			fields = append(fields, ant.Set(&models.Shares.Title, title))
 		}
 	}
 
 	if dto.ExpiresInDays != nil {
 		if *dto.ExpiresInDays <= 0 {
-			fields["expires_at"] = nil
+			fields = append(fields, ant.Set(&models.Shares.ExpiresAt, nil))
 		} else {
-			fields["expires_at"] = time.Now().Add(time.Duration(*dto.ExpiresInDays) * 24 * time.Hour)
+			at := time.Now().Add(time.Duration(*dto.ExpiresInDays) * 24 * time.Hour)
+			fields = append(fields, ant.Set(&models.Shares.ExpiresAt, &at))
 		}
 	}
 
 	if dto.MaxDownloads != nil {
-		fields["max_downloads"] = positiveOrNil(dto.MaxDownloads)
+		fields = append(fields, ant.Set(&models.Shares.MaxDownloads, positiveOrNil(dto.MaxDownloads)))
 	}
 	if dto.MaxFiles != nil {
-		fields["max_files"] = positiveOrNil(dto.MaxFiles)
+		fields = append(fields, ant.Set(&models.Shares.MaxFiles, positiveOrNil(dto.MaxFiles)))
 	}
 	if dto.MaxBytes != nil {
-		fields["max_bytes"] = positiveOrNil64(dto.MaxBytes)
+		fields = append(fields, ant.Set(&models.Shares.MaxBytes, positiveOrNil64(dto.MaxBytes)))
 	}
 	if dto.NotifyURL != nil {
-		fields["notify_url"] = strings.TrimSpace(*dto.NotifyURL)
-		fields["notify_last_error"] = ""
-		fields["notify_last_error_at"] = nil
+		fields = append(fields, ant.Set(&models.Shares.NotifyURL, strings.TrimSpace(*dto.NotifyURL)))
+		fields = append(fields, ant.Set(&models.Shares.NotifyLastError, ""))
+		fields = append(fields, ant.Set(&models.Shares.NotifyLastErrorAt, nil))
 	}
 	if dto.NotifyEnabled != nil {
-		fields["notify_enabled"] = *dto.NotifyEnabled
+		fields = append(fields, ant.Set(&models.Shares.NotifyEnabled, *dto.NotifyEnabled))
 	}
 
 	// Setting or clearing a password regenerates the unlock token, which is what
 	// makes the change revoke every outstanding unlock cookie.
 	if dto.Password != nil {
 		if *dto.Password == "" {
-			fields["password"] = ""
-			fields["unlock_token"] = ""
+			fields = append(fields, ant.Set(&models.Shares.Password, ""))
+			fields = append(fields, ant.Set(&models.Shares.UnlockToken, ""))
 		} else {
-			fields["password"] = *dto.Password
-			fields["unlock_token"] = tokens.Unlock()
+			fields = append(fields, ant.Set(&models.Shares.Password, *dto.Password))
+			fields = append(fields, ant.Set(&models.Shares.UnlockToken, tokens.Unlock()))
 		}
 	}
 
 	if len(fields) > 0 {
-		if err := s.shares.Update(share.ID, fields); err != nil {
+		if err := s.shares.Update(share.ID, fields...); err != nil {
 			return nil, err
 		}
 	}
@@ -216,7 +218,7 @@ func (s *SharesService) RotateLink(ownerID, shareID string) (*models.Share, erro
 	if err != nil {
 		return nil, err
 	}
-	if err := s.shares.Update(share.ID, map[string]any{"access_token": tokens.Share()}); err != nil {
+	if err := s.shares.Update(share.ID, ant.Set(&models.Shares.AccessToken, tokens.Share())); err != nil {
 		return nil, err
 	}
 	return s.shares.Get(share.ID)
@@ -517,7 +519,7 @@ func (s *SharesService) ShareUsage(shareID string) (int64, int, error) {
 	return s.shares.ShareUsage(shareID)
 }
 
-func (s *SharesService) FilesForSession(sessionID string) ([]models.ShareFile, error) {
+func (s *SharesService) FilesForSession(sessionID string) ([]*models.ShareFile, error) {
 	return s.shares.FilesForSession(sessionID)
 }
 

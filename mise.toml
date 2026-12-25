@@ -35,6 +35,11 @@ depends = ["openapi:export"]
 dir = "web"
 run = "pnpm openapi:generate"
 
+[tasks.schema]
+description = "Write a migration after a change of a table: mise run schema <name>"
+dir = "server"
+run = "go run ./tools/schema diff"
+
 [tasks."build:web"]
 description = "Build the SvelteKit frontend"
 dir = "web"
@@ -64,9 +69,9 @@ description = "Format the server and web codebases"
 depends = ["format:server", "format:web"]
 
 [tasks."lint:server"]
-description = "Vet the Go server codebase"
+description = "Vet the Go server codebase, and check that each table change has a migration"
 dir = "server"
-run = "go vet ./..."
+run = ["go vet ./...", "go run ./tools/schema check"]
 
 [tasks."lint:web"]
 description = "Lint the web codebase (prettier + eslint)"

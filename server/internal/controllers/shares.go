@@ -115,8 +115,8 @@ func (c *SharesController) list(_ context.Context, in userInput) ([]dtos.ShareDt
 	}
 
 	out := make([]dtos.ShareDto, len(shares))
-	for i := range shares {
-		out[i] = c.shareDto(&shares[i])
+	for i, share := range shares {
+		out[i] = c.shareDto(share)
 	}
 	return out, nil
 }
@@ -198,14 +198,14 @@ func (c *SharesController) storageOverview(context.Context, gusset.None) (dtos.S
 	}
 
 	rows := make([]dtos.StorageRowDto, len(users))
-	for i := range users {
-		usage, err := c.usageOf(&users[i])
+	for i, user := range users {
+		usage, err := c.usageOf(user)
 		if err != nil {
 			return dtos.StorageOverviewDto{}, err
 		}
 		rows[i] = dtos.StorageRowDto{
-			UserID:     users[i].ID,
-			Username:   users[i].Username,
+			UserID:     user.ID,
+			Username:   user.Username,
 			UsedBytes:  usage.UsedBytes,
 			QuotaBytes: usage.QuotaBytes,
 			ShareCount: usage.ShareCount,

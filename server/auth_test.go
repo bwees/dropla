@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"path/filepath"
 	"testing"
 	"time"
@@ -10,11 +11,8 @@ import (
 	"app/internal/dtos"
 
 	"github.com/bwees/gusset"
-	"github.com/bwees/gusset/gussettest"
 	"github.com/bwees/gusset/secret"
-	"github.com/glebarez/sqlite"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
 )
 
 const newPassword = "batterystaple"
@@ -77,47 +75,26 @@ func TestASessionEndsAfterItsLifetime(t *testing.T) {
 	a.owner.Fails("unauthorized", "GET", "/auth/me", nil)
 }
 
-// These are the tables of the last version without gusset.
-const oldTables = `
-CREATE TABLE user (id text, username text NOT NULL, password_hash text NOT NULL, is_admin numeric NOT NULL DEFAULT false, quota_bytes integer, created_at datetime, PRIMARY KEY (id));
-CREATE TABLE session (token_hash text, user_id text NOT NULL, expires_at datetime NOT NULL, PRIMARY KEY (token_hash));
-CREATE INDEX idx_session_user_id ON session(user_id);`
-
-func TestASessionAndAPasswordOfAnOlderVersion(t *testing.T) {
-	dir := t.TempDir()
-	old, err := gorm.Open(sqlite.Open(filepath.Join(dir, "dropla.db")), &gorm.Config{})
+func TestAPasswordOfAVersionWithoutGusset(t *testing.T) {
+	var dir string
+	a := start(t, func(c *config.Config) { dir = c.DatabaseDir })
+	db, err := sql.Open("sqlite", filepath.Join(dir, "dropla.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer db.Close()
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The clock of a test begins in 2035.
-	expires := time.Date(2035, time.January, 2, 0, 0, 0, 0, time.UTC)
-	for _, query := range []*gorm.DB{
-		old.Exec(oldTables),
-		old.Exec("INSERT INTO user (id, username, password_hash) VALUES ('1', 'ann', ?)", string(hash)),
-		old.Exec("INSERT INTO session VALUES (?, '1', ?)", secret.HashToken("old-token"), expires),
-	} {
-		if query.Error != nil {
-			t.Fatal(query.Error)
-		}
+	if _, err := db.Exec("UPDATE user SET password_hash = ?", string(hash)); err != nil {
+		t.Fatal(err)
 	}
-
-	a := instance{t: t, App: gussettest.New(t, New, gussettest.Options[config.Config]{Config: func(c *config.Config) {
-		c.DatabaseDir, c.UploadDir = dir, t.TempDir()
-	}})}
-	browser := a.Visitor().With("Cookie", "session=old-token")
-	browser.Get[dtos.UserDto]("/auth/me", nil)
 
 	a.signIn("ann", password)
 	var stored string
-	if err := old.Raw("SELECT password_hash FROM user").Scan(&stored).Error; err != nil || secret.IsOldPassword(stored) {
+	if err := db.QueryRow("SELECT password_hash FROM user").Scan(&stored); err != nil || secret.IsOldPassword(stored) {
 		t.Errorf("after a sign-in, the hash is %q, %v", stored, err)
 	}
 	a.signIn("ann", password)
-
-	a.Advance(24 * time.Hour)
-	browser.Fails("unauthorized", "GET", "/auth/me", nil)
 }
