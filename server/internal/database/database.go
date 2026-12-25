@@ -44,12 +44,5 @@ func New(pool *sql.DB) (*DB, error) {
 }
 
 func (d *DB) Migrate(ctx context.Context) error {
-	putBack, err := d.takeGormRows(ctx)
-	if err != nil {
-		return err
-	}
-	if err := migrate.Up(ctx, d.Tables, migrate.Config{FS: migrations, Dir: "migrations"}); err != nil {
-		return err
-	}
-	return putBack()
+	return migrate.Up(ctx, d.Tables, migrate.Config{FS: migrations, Dir: "migrations"})
 }
