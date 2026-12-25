@@ -1,7 +1,10 @@
 package services
 
 import (
+	"context"
 	"crypto/subtle"
+	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -12,28 +15,33 @@ import (
 	"app/internal/repositories"
 	"app/internal/storage"
 	"app/internal/tokens"
+
+	"github.com/bwees/gusset"
 )
 
 type SharesService struct {
+	config  config.Config
 	shares  *repositories.SharesRepository
 	users   *repositories.UsersRepository
 	storage *storage.Storage
-	notify  *NotifyService
+	jobs    *gusset.Jobs
 
 	throttle *guessThrottle
 }
 
 func NewSharesService(
+	c config.Config,
 	shares *repositories.SharesRepository,
 	users *repositories.UsersRepository,
 	store *storage.Storage,
-	notify *NotifyService,
+	jobs *gusset.Jobs,
 ) *SharesService {
 	return &SharesService{
+		config:   c,
 		shares:   shares,
 		users:    users,
 		storage:  store,
-		notify:   notify,
+		jobs:     jobs,
 		throttle: newGuessThrottle(),
 	}
 }
@@ -101,11 +109,11 @@ func (s *SharesService) Owned(ownerID, shareID string) (*models.Share, error) {
 }
 
 func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models.Share, error) {
-	mode := models.ShareMode(dto.Mode)
-	if !mode.Valid() {
-		return nil, ErrNotFound
-	}
+	share := newShare(ownerID, dto)
+	return share, s.shares.Create(share)
+}
 
+func newShare(ownerID string, dto dtos.CreateShareDto) *models.Share {
 	title := strings.TrimSpace(dto.Title)
 	if title == "" {
 		title = "Untitled"
@@ -114,7 +122,7 @@ func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models
 	share := &models.Share{
 		OwnerID:     ownerID,
 		Title:       title,
-		Mode:        mode,
+		Mode:        dto.Mode,
 		AccessToken: tokens.Share(),
 	}
 
@@ -138,10 +146,7 @@ func (s *SharesService) Create(ownerID string, dto dtos.CreateShareDto) (*models
 		share.UnlockToken = tokens.Unlock()
 	}
 
-	if err := s.shares.Create(share); err != nil {
-		return nil, err
-	}
-	return share, nil
+	return share
 }
 
 func (s *SharesService) Update(ownerID, shareID string, dto dtos.UpdateShareDto) (*models.Share, error) {
@@ -342,7 +347,7 @@ func (s *SharesService) quotaFor(user *models.User) int64 {
 	if user.QuotaBytes != nil {
 		return *user.QuotaBytes
 	}
-	return config.DefaultUserQuotaBytes()
+	return s.config.DefaultUserQuotaBytes
 }
 
 // CheckUploadAllowed enforces every numeric limit before a byte is transferred.
@@ -367,7 +372,7 @@ func (s *SharesService) CheckUploadAllowed(share *models.Share, declaredSize int
 // than to one Share, which is all there is to check for an upload whose Share
 // does not exist yet.
 func (s *SharesService) CheckOwnerUploadAllowed(ownerID string, declaredSize int64) error {
-	if max := config.MaxUploadBytes(); max > 0 && declaredSize > max {
+	if max := s.config.MaxUploadBytes; max > 0 && declaredSize > max {
 		return ErrFileTooLarge
 	}
 
@@ -419,75 +424,73 @@ func (s *SharesService) RemainingQuota(share *models.Share) (int64, error) {
 	return 0, nil
 }
 
-func (s *SharesService) Reserve(p *models.PendingUpload) error {
-	p.ID = uuidString()
-	return s.shares.CreatePendingUpload(p)
-}
-
-func (s *SharesService) ReserveWithID(p *models.PendingUpload) error {
-	return s.shares.CreatePendingUpload(p)
-}
-
-func (s *SharesService) Pending(id string) (*models.PendingUpload, error) {
-	return s.shares.GetPendingUpload(id)
-}
-
-func (s *SharesService) ReleasePending(id string) error {
-	return s.shares.DeletePendingUpload(id)
-}
-
-// ShareForPending resolves the Share a finished upload belongs to, creating it
-// for a drop that started without one so that a Share only ever exists once a
-// file has actually arrived.
-//
-// Creating here is safe without locking because tus delivers completions on a
-// single goroutine: two files of one drop can never both find the Share missing.
-func (s *SharesService) ShareForPending(p *models.PendingUpload) (*models.Share, error) {
-	if p.ShareID != "" {
-		return s.shares.Get(p.ShareID)
+func (s *SharesService) Reserve(upload *models.PendingUpload) error {
+	if upload.NewShare {
+		upload.ShareID = uuidString()
+		return s.shares.CreatePendingUploadOfDrop(upload)
 	}
+	return s.shares.CreatePendingUpload(upload)
+}
 
-	share, err := s.shares.ShareForUploadSession(p.UploadSessionID)
-	if err != nil || share != nil {
-		return share, err
+// CancelUpload also runs for an upload that is saved, if the process stopped
+// immediately after that. The file then stays.
+func (s *SharesService) CancelUpload(_ context.Context, upload models.PendingUpload) error {
+	saved, err := s.shares.GetFile(upload.ShareID, upload.ID)
+	if err != nil || saved != nil {
+		return err
 	}
-	return s.Create(p.OwnerID, dtos.CreateShareDto{
-		Title: p.NewShareTitle,
-		Mode:  string(models.ShareModeSend),
-	})
+	if err := s.storage.Remove(upload.ShareID, upload.ID); err != nil {
+		return err
+	}
+	return s.shares.DeletePendingUpload(upload.ID)
+}
+
+// SaveUpload puts a complete upload into its Share. It can run again for the same
+// upload, and at the same time for two files of one drop.
+func (s *SharesService) SaveUpload(ctx context.Context, upload models.PendingUpload, path string) error {
+	if err := s.storage.Commit(path, upload.ShareID, upload.ID); err != nil {
+		return err
+	}
+	return s.SaveStored(ctx, upload)
+}
+
+// SaveStored records a file whose blob is already in its Share.
+func (s *SharesService) SaveStored(ctx context.Context, upload models.PendingUpload) error {
+	var created *models.Share
+	if upload.NewShare {
+		created = newShare(upload.OwnerID, dtos.CreateShareDto{Title: upload.NewShareTitle, Mode: models.ShareModeSend})
+		created.ID, created.DropSessionID = upload.ShareID, upload.UploadSessionID
+	}
+	saved, err := s.shares.SaveFile(upload, created, fileOf(upload))
+	if err != nil || saved {
+		return err
+	}
+	return errors.Join(ErrShareNotFound, s.CancelUpload(ctx, upload))
+}
+
+func fileOf(upload models.PendingUpload) *models.ShareFile {
+	return &models.ShareFile{
+		ID:              upload.ID,
+		ShareID:         upload.ShareID,
+		Name:            upload.Name,
+		Size:            upload.DeclaredSize,
+		ContentType:     upload.ContentType,
+		ByOwner:         upload.ByOwner,
+		UploaderLabel:   upload.UploaderLabel,
+		UploadSessionID: upload.UploadSessionID,
+	}
 }
 
 // ShareForUploadSession is how a client learns which Share its drop created.
 func (s *SharesService) ShareForUploadSession(ownerID, sessionID string) (*models.Share, error) {
-	share, err := s.shares.ShareForUploadSession(sessionID)
+	share, err := s.shares.ShareForUploadSession(ownerID, sessionID)
 	if err != nil {
 		return nil, err
 	}
-	if share == nil || share.OwnerID != ownerID {
+	if share == nil {
 		return nil, ErrShareNotFound
 	}
 	return share, nil
-}
-
-// Commit turns a finished upload into a file in the Share and releases its
-// reservation.
-func (s *SharesService) Commit(p *models.PendingUpload, shareID, name string, size int64, contentType string) (*models.ShareFile, error) {
-	file := &models.ShareFile{
-		ShareID:         shareID,
-		Name:            name,
-		Size:            size,
-		ContentType:     contentType,
-		ByOwner:         p.ByOwner,
-		UploaderLabel:   p.UploaderLabel,
-		UploadSessionID: p.UploadSessionID,
-	}
-	if err := s.shares.CreateFile(file); err != nil {
-		return nil, err
-	}
-	if err := s.shares.DeletePendingUpload(p.ID); err != nil {
-		return nil, err
-	}
-	return file, nil
 }
 
 func (s *SharesService) File(shareID, fileID string) (*models.ShareFile, error) {
@@ -519,8 +522,11 @@ func (s *SharesService) FilesForSession(sessionID string) ([]models.ShareFile, e
 }
 
 // NotifyArrival sends exactly one notification per upload session.
-func (s *SharesService) NotifyArrival(share *models.Share, fileCount int, label string) {
-	s.notify.UploadBoxArrival(share, fileCount, label)
+func (s *SharesService) NotifyArrival(ctx context.Context, share *models.Share, fileCount int, label string) {
+	arrival := UploadBoxArrival{ShareID: share.ID, Files: fileCount, UploaderLabel: label}
+	if err := s.jobs.Enqueue(ctx, arrival); err != nil {
+		slog.ErrorContext(ctx, "could not queue the notification", "share", share.ID, "error", err)
+	}
 }
 
 func positiveOrNil(v *int) *int {

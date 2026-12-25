@@ -1,11 +1,15 @@
 package controllers
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -15,7 +19,8 @@ import (
 	"app/internal/storage"
 	"app/internal/zipstream"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/apperr"
+	"github.com/bwees/gusset/web"
 )
 
 type DownloadsController struct {
@@ -27,153 +32,130 @@ func NewDownloadsController(svc *services.SharesService, store *storage.Storage)
 	return &DownloadsController{svc: svc, storage: store}
 }
 
-// RegisterRoot mounts the binary endpoints.
+// RegisterRoutes mounts the binary endpoints.
 //
 // The public paths deliberately live under /s/ rather than /api/s/, because they
-// are plain browser navigations that must carry the unlock cookie. That puts them
-// outside the auth middleware's /api prefix, which is correct — they authorise on
-// the Share token themselves — but it has to be deliberate.
-//
-// Only the sub-paths are registered. /s/{token} itself is an SPA route and must
-// fall through to index.html; ServeMux prefers the more specific pattern, so
-// registering these does not shadow it.
-func (c *DownloadsController) RegisterRoot(root *fuego.Server) {
-	fuego.GetStd(root, "/s/{token}/all.zip", c.publicZip, fuego.OptionHide())
-	fuego.GetStd(root, "/s/{token}/f/{fileId}", c.publicFile, fuego.OptionHide())
+// are plain browser navigations that must carry the unlock cookie. They authorise
+// on the Share token themselves.
+func (c *DownloadsController) RegisterRoutes(r *web.Router) {
+	r.Get("/s/{token}/all.zip", c.publicZip, web.Route{Access: web.Public(), Root: true, ID: "downloadPublicZip"})
+	// A download cap refuses ranges and counts complete transfers, which web.File
+	// cannot do.
+	r.Handle("GET /s/{token}/f/{fileId}", http.HandlerFunc(c.publicFile), web.Route{Access: web.Public()})
 
-	// The Owner's own downloads, session-authorised because they sit under /api.
 	// An Upload Box's contents are reachable only here, never publicly.
-	fuego.GetStd(root, "/api/shares/{id}/all.zip", c.ownerZip, fuego.OptionHide())
-	fuego.GetStd(root, "/api/shares/{id}/f/{fileId}", c.ownerFile, fuego.OptionHide())
+	r.Get("/shares/{id}/all.zip", c.ownerZip, web.Route{Access: web.SignedIn(), ID: "downloadShareZip"})
+	r.Get("/shares/{id}/f/{fileId}", c.ownerFile, web.Route{Access: web.SignedIn(), ID: "downloadShareFile"})
 }
 
-func (c *DownloadsController) publicShare(w http.ResponseWriter, r *http.Request) (*models.Share, bool) {
-	share, err := c.svc.ResolvePublic(r.PathValue("token"))
+func (c *DownloadsController) publicShare(token string, cookies Cookies) (*models.Share, error) {
+	share, err := c.svc.ResolvePublic(token)
 	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return nil, false
+		return nil, err
 	}
-
 	if share.PublicAccessClosed() {
-		http.Error(w, "this share has expired", http.StatusGone)
-		return nil, false
+		return nil, services.ErrShareExpired
 	}
-
-	if !c.svc.Unlocked(share, unlockCookieValue(r, share.ID)) {
-		http.Error(w, "this share is password protected", http.StatusUnauthorized)
-		return nil, false
+	if !c.svc.Unlocked(share, cookies.unlockToken(share.ID)) {
+		return nil, services.ErrShareLocked
 	}
-
 	// An Upload Box is write-only to the public: its contents are visible to the
 	// Owner and to nobody else.
 	if share.Mode != models.ShareModeSend {
-		http.Error(w, "not found", http.StatusNotFound)
-		return nil, false
+		return nil, services.ErrShareNotFound
 	}
-
-	return share, true
+	return share, nil
 }
 
-func (c *DownloadsController) ownerShare(w http.ResponseWriter, r *http.Request) (*models.Share, bool) {
-	user := UserFrom(r.Context())
-	if user == nil {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
-	}
-
-	share, err := c.svc.Owned(user.ID, r.PathValue("id"))
+func (c *DownloadsController) publicZip(_ context.Context, in publicShareInput) (web.Stream, error) {
+	share, err := c.publicShare(in.Token, in.Cookies)
 	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
-		return nil, false
+		return web.Stream{}, err
 	}
-	return share, true
+
+	out, err := c.zip(share)
+	write := out.Write
+	out.Write = func(w io.Writer) error {
+		if err := write(w); err != nil {
+			return err
+		}
+		_ = c.svc.CountDownload(share.ID)
+		return nil
+	}
+	return out, err
 }
 
-func (c *DownloadsController) publicZip(w http.ResponseWriter, r *http.Request) {
-	share, ok := c.publicShare(w, r)
-	if !ok {
-		return
+func (c *DownloadsController) ownerZip(_ context.Context, in byID) (web.Stream, error) {
+	share, err := c.svc.Owned(in.User.ID, in.ID)
+	if err != nil {
+		return web.Stream{}, err
 	}
-	c.serveZip(w, r, share, true)
+	return c.zip(share)
 }
 
-func (c *DownloadsController) ownerZip(w http.ResponseWriter, r *http.Request) {
-	share, ok := c.ownerShare(w, r)
-	if !ok {
-		return
-	}
-	c.serveZip(w, r, share, false)
-}
-
-func (c *DownloadsController) publicFile(w http.ResponseWriter, r *http.Request) {
-	share, ok := c.publicShare(w, r)
-	if !ok {
-		return
-	}
-	c.serveFile(w, r, share, true)
-}
-
-func (c *DownloadsController) ownerFile(w http.ResponseWriter, r *http.Request) {
-	share, ok := c.ownerShare(w, r)
-	if !ok {
-		return
-	}
-	c.serveFile(w, r, share, false)
-}
-
-func (c *DownloadsController) serveZip(w http.ResponseWriter, r *http.Request, share *models.Share, count bool) {
+func (c *DownloadsController) zip(share *models.Share) (web.Stream, error) {
 	if len(share.Files) == 0 {
-		http.Error(w, "this share has no files", http.StatusNotFound)
-		return
+		return web.Stream{}, apperr.NotFound("this share has no files")
 	}
 
 	names := newNameDeduper()
 	entries := make([]zipstream.Entry, 0, len(share.Files))
 	for _, f := range share.Files {
-		shareID, fileID := share.ID, f.ID
 		entries = append(entries, zipstream.Entry{
 			Name:     names.unique(sanitiseFilename(f.Name)),
 			Size:     f.Size,
 			Modified: f.UploadedAt,
 			Open: func() (io.ReadCloser, error) {
-				return c.storage.Open(shareID, fileID)
+				return c.storage.Open(share.ID, f.ID)
 			},
 		})
 	}
-
-	// A byte-exact Content-Length is what gives the recipient a real progress bar
-	// rather than an indeterminate spinner — and it turns a truncated transfer
-	// into "unexpected EOF" instead of an apparently successful download.
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Length", strconv.FormatInt(zipstream.Size(entries), 10))
-	w.Header().Set("Content-Disposition", contentDisposition(share.Title+".zip"))
-	// nginx buffers proxied responses by default, which would spool the whole
-	// archive to a temp file and undo the point of streaming.
-	w.Header().Set("X-Accel-Buffering", "no")
-
-	if err := zipstream.Write(w, entries); err != nil {
-		// Returning normally here would end the response cleanly and the browser
-		// would report a successful download of a truncated archive. Aborting the
-		// handler breaks the connection instead, which the client sees as an error.
-		slog.Error("zip stream failed mid-response", "share", share.ID, "error", err)
-		panic(http.ErrAbortHandler)
-	}
-
-	if count {
-		_ = c.svc.CountDownload(share.ID)
-	}
+	return web.Stream{
+		Name:  sanitiseFilename(share.Title + ".zip"),
+		Size:  zipstream.Size(entries),
+		Write: func(w io.Writer) error { return zipstream.Write(w, entries) },
+	}, nil
 }
 
-func (c *DownloadsController) serveFile(w http.ResponseWriter, r *http.Request, share *models.Share, count bool) {
-	file, err := c.svc.File(share.ID, r.PathValue("fileId"))
+func (c *DownloadsController) open(share *models.Share, fileID string) (*models.ShareFile, *os.File, error) {
+	file, err := c.svc.File(share.ID, fileID)
 	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		return nil, nil, err
+	}
+	content, err := c.storage.Open(share.ID, file.ID)
+	if errors.Is(err, fs.ErrNotExist) {
+		err = services.ErrNotFound
+	}
+	return file, content, err
+}
+
+func (c *DownloadsController) ownerFile(_ context.Context, in shareFileInput) (web.File, error) {
+	share, err := c.svc.Owned(in.User.ID, in.ID)
+	if err != nil {
+		return web.File{}, err
+	}
+	file, content, err := c.open(share, in.FileID)
+	if err != nil {
+		return web.File{}, err
+	}
+	return web.File{
+		Name:     sanitiseFilename(file.Name),
+		Type:     contentTypeFor(file.ContentType, file.Name),
+		Modified: file.UploadedAt,
+		Content:  content,
+		Download: true,
+	}, nil
+}
+
+func (c *DownloadsController) publicFile(w http.ResponseWriter, r *http.Request) {
+	share, err := c.publicShare(r.PathValue("token"), r.Cookies())
+	if err != nil {
+		web.WriteError(w, r, err)
 		return
 	}
-
-	f, err := c.storage.Open(share.ID, file.ID)
+	file, f, err := c.open(share, r.PathValue("fileId"))
 	if err != nil {
-		http.Error(w, "not found", http.StatusNotFound)
+		web.WriteError(w, r, err)
 		return
 	}
 	defer f.Close()
@@ -185,21 +167,23 @@ func (c *DownloadsController) serveFile(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Content-Disposition", contentDisposition(file.Name))
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.Header().Set("ETag", strconv.Quote(file.ID))
+	// A page of a different site can show a file of a public link.
+	w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
 
 	// A download cap counts completed transfers, so range requests have to go:
 	// two partial requests would otherwise reassemble the file without ever
 	// incrementing the counter. The cost is that a capped Share cannot resume.
 	if !share.RangeRequestsAllowed() {
-		r.Header.Del("Range")
 		w.Header().Set("Accept-Ranges", "none")
 		w.Header().Set("Content-Length", strconv.FormatInt(file.Size, 10))
+		if r.Method == http.MethodHead {
+			return
+		}
 		if _, err := io.Copy(w, f); err != nil {
 			slog.Error("file stream failed mid-response", "file", file.ID, "error", err)
 			panic(http.ErrAbortHandler)
 		}
-		if count {
-			_ = c.svc.CountDownload(share.ID)
-		}
+		_ = c.svc.CountDownload(share.ID)
 		return
 	}
 
@@ -207,7 +191,7 @@ func (c *DownloadsController) serveFile(w http.ResponseWriter, r *http.Request, 
 
 	// Only a complete response counts. A 206 is a slice of a transfer, and
 	// counting it would let a resumed download spend several of the cap.
-	if count && r.Header.Get("Range") == "" {
+	if r.Method == http.MethodGet && r.Header.Get("Range") == "" {
 		_ = c.svc.CountDownload(share.ID)
 	}
 }

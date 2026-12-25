@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 	"app/internal/services"
 	"app/internal/storage"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset/web"
 	"github.com/google/uuid"
 )
 
@@ -35,22 +36,27 @@ import (
 // a failure is at least visible; anyone moving very large files from a script
 // should use a tus client instead.
 type CliController struct {
+	config  config.Config
 	shares  *services.SharesService
 	auth    *services.AuthService
 	storage *storage.Storage
 }
 
 func NewCliController(
+	c config.Config,
 	shares *services.SharesService,
 	auth *services.AuthService,
 	store *storage.Storage,
 ) *CliController {
-	return &CliController{shares: shares, auth: auth, storage: store}
+	return &CliController{config: c, shares: shares, auth: auth, storage: store}
 }
 
-func (c *CliController) RegisterRoot(root *fuego.Server) {
-	fuego.PutStd(root, "/api/cli/upload", c.uploadNew, fuego.OptionHide())
-	fuego.PutStd(root, "/s/{token}", c.uploadToBox, fuego.OptionHide())
+// RegisterRoutes is public because a session is not the credential here: the
+// handlers check the access token or the link themselves, and answer a shell with
+// plain text.
+func (c *CliController) RegisterRoutes(r *web.Router) {
+	r.Handle("PUT /api/cli/upload", http.HandlerFunc(c.uploadNew), web.Route{Access: web.Public()})
+	r.Handle("PUT /s/{token}", http.HandlerFunc(c.uploadToBox), web.Route{Access: web.Public()})
 }
 
 // fail writes a bare line for a shell and problem JSON for everyone else, so
@@ -99,7 +105,7 @@ func (c *CliController) uploadNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dto := dtos.CreateShareDto{Title: name, Mode: string(models.ShareModeSend)}
+	dto := dtos.CreateShareDto{Title: name, Mode: models.ShareModeSend}
 	if days := headerInt(r, "Dropla-Expires-In"); days != nil {
 		dto.ExpiresInDays = days
 	}
@@ -191,7 +197,7 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	}
 
 	if err := c.shares.CheckUploadAllowed(share, declared); err != nil {
-		c.fail(w, r, statusFor(err), err.Error())
+		c.fail(w, r, web.ProblemOf(r.Context(), err).Status, err.Error())
 		return false
 	}
 
@@ -209,7 +215,7 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	if remaining >= 0 {
 		limit = remaining
 	}
-	if max := config.MaxUploadBytes(); max > 0 && (limit < 0 || max < limit) {
+	if max := c.config.MaxUploadBytes; max > 0 && (limit < 0 || max < limit) {
 		limit = max
 	}
 	if share.MaxBytes != nil {
@@ -229,72 +235,59 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 		body = io.LimitReader(r.Body, limit+1)
 	}
 
-	pending := &models.PendingUpload{
+	pending := models.PendingUpload{
 		ID:              uuid.NewString(),
 		OwnerID:         share.OwnerID,
 		ShareID:         share.ID,
 		DeclaredSize:    declared,
 		UploadSessionID: uuid.NewString(),
 		ByOwner:         byOwner,
-		UploaderLabel:   truncate(r.Header.Get("Dropla-Uploader"), 120),
+		UploaderLabel:   truncate(r.Header.Get("Dropla-Uploader"), maxUploaderLabel),
 		Name:            name,
+		ContentType:     r.Header.Get("Content-Type"),
 	}
-	if err := c.shares.ReserveWithID(pending); err != nil {
+	if err := c.shares.Reserve(&pending); err != nil {
 		c.fail(w, r, http.StatusInternalServerError, "could not reserve upload")
 		return false
 	}
 
-	fileID := uuid.NewString()
-	written, err := c.storage.Write(share.ID, fileID, body)
+	written, err := c.storage.Write(share.ID, pending.ID, body)
 	if err != nil {
-		_ = c.shares.ReleasePending(pending.ID)
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusInternalServerError, "upload failed: "+err.Error())
 		return false
 	}
 
 	if limit >= 0 && written > limit {
-		_ = c.storage.Remove(share.ID, fileID)
-		_ = c.shares.ReleasePending(pending.ID)
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusRequestEntityTooLarge,
 			"upload refused: it would exceed the available space")
 		return false
 	}
 
-	file, err := c.shares.Commit(pending, share.ID, name, written, r.Header.Get("Content-Type"))
-	if err != nil {
-		_ = c.storage.Remove(share.ID, fileID)
+	pending.DeclaredSize = written
+	if err := c.shares.SaveStored(r.Context(), pending); err != nil {
+		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusInternalServerError, err.Error())
 		return false
 	}
 
-	// Commit generated its own id; move the blob to match it.
-	if file.ID != fileID {
-		_ = c.storage.Commit(c.storage.Path(share.ID, fileID), share.ID, file.ID)
-	}
-
 	if !byOwner && share.Mode == models.ShareModeUploadBox {
-		c.shares.NotifyArrival(share, 1, pending.UploaderLabel)
+		c.shares.NotifyArrival(r.Context(), share, 1, pending.UploaderLabel)
 	}
 
-	c.respond(w, r, share, file, written)
+	c.respond(w, r, share, pending.ID, written)
 	return true
 }
 
-func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *models.Share, file *models.ShareFile, size int64) {
-	base := config.PublicBaseURL()
-	if base == "" {
-		// A shell has no window.location for the server to defer to, so fall back
-		// to the origin the request actually arrived on.
-		scheme := "http"
-		if isSecure(r) {
-			scheme = "https"
-		}
-		base = scheme + "://" + r.Host
-	}
+func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *models.Share, fileID string, size int64) {
+	// A shell has no window.location for the server to defer to, so fall back to
+	// the origin the request actually arrived on.
+	base := cmp.Or(string(c.config.PublicBaseURL), originOf(r).String())
 
 	out := dtos.CliUploadResultDto{
 		ShareID:   share.ID,
-		FileID:    file.ID,
+		FileID:    fileID,
 		URL:       base + "/s/" + share.AccessToken,
 		ManageURL: base + "/shares/" + share.ID,
 		Size:      size,
@@ -304,13 +297,6 @@ func (c *CliController) respond(w http.ResponseWriter, r *http.Request, share *m
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	_ = json.NewEncoder(w).Encode(out)
-}
-
-func statusFor(err error) int {
-	if coder, ok := err.(interface{ StatusCode() int }); ok {
-		return coder.StatusCode()
-	}
-	return http.StatusInternalServerError
 }
 
 func headerInt(r *http.Request, name string) *int {

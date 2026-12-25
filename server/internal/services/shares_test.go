@@ -1,42 +1,35 @@
 package services
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
+	"app/internal/config"
+	"app/internal/database"
 	"app/internal/database/models"
-	"app/internal/dtos"
 	"app/internal/repositories"
 	"app/internal/storage"
 
-	"github.com/glebarez/sqlite"
 	"github.com/google/uuid"
-	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 )
 
 func newSharesService(t *testing.T) (*SharesService, *models.User) {
 	t.Helper()
 
-	t.Setenv("UPLOAD_DIR", t.TempDir())
-	t.Setenv("DATABASE_DIR", t.TempDir())
-
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	c := config.Config{DatabaseDir: t.TempDir(), UploadDir: t.TempDir()}
+	db, err := database.Open(c)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := db.AutoMigrate(&models.User{}, &models.Session{}, &models.AccessToken{},
-		&models.Share{}, &models.ShareFile{}, &models.PendingUpload{}); err != nil {
+	if err := database.NewTables(db).Migrate(t.Context()); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	store, err := storage.New()
-	if err != nil {
-		t.Fatalf("storage: %v", err)
-	}
-
 	users := repositories.NewUsersRepository(db)
-	shares := repositories.NewSharesRepository(db)
-	svc := NewSharesService(shares, users, store, NewNotifyService(shares))
+	svc := NewSharesService(c, repositories.NewSharesRepository(db), users, storage.New(c), nil)
 
 	user := &models.User{Username: "bwees", PasswordHash: "x"}
 	if err := users.Create(user); err != nil {
@@ -45,155 +38,225 @@ func newSharesService(t *testing.T) (*SharesService, *models.User) {
 	return svc, user
 }
 
-func pendingForNewShare(user *models.User, sessionID, title string) *models.PendingUpload {
-	return &models.PendingUpload{
-		ID:              uuid.NewString(),
-		OwnerID:         user.ID,
-		NewShareTitle:   title,
-		UploadSessionID: sessionID,
-		ByOwner:         true,
+// upload reserves an upload whose bytes are complete, and returns their path.
+func upload(t *testing.T, svc *SharesService, u models.PendingUpload) (models.PendingUpload, string) {
+	t.Helper()
+	u.ID, u.Name, u.DeclaredSize, u.Resumable = uuid.NewString(), "report.pdf", 5, true
+	if err := svc.Reserve(&u); err != nil {
+		t.Fatalf("reserve: %v", err)
 	}
+	path := filepath.Join(t.TempDir(), u.ID)
+	if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return u, path
 }
 
 // The point of deferring: a drop whose files never arrive must leave no Share.
 func TestNoShareExistsUntilAFileLands(t *testing.T) {
 	svc, user := newSharesService(t)
-	session := uuid.NewString()
+	u, _ := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
 
-	pending := pendingForNewShare(user, session, "report.pdf")
-	if err := svc.ReserveWithID(pending); err != nil {
-		t.Fatalf("reserve: %v", err)
+	if shares, err := svc.List(user.ID); err != nil || len(shares) != 0 {
+		t.Fatalf("expected no share while the upload is in flight, got %d (err %v)", len(shares), err)
 	}
-
-	shares, err := svc.List(user.ID)
-	if err != nil {
-		t.Fatalf("list: %v", err)
+	if err := svc.CancelUpload(t.Context(), u); err != nil {
+		t.Fatalf("cancel: %v", err)
 	}
-	if len(shares) != 0 {
-		t.Fatalf("expected no share while the upload is in flight, got %d", len(shares))
-	}
-
-	if err := svc.ReleasePending(pending.ID); err != nil {
-		t.Fatalf("release: %v", err)
-	}
-	if _, err := svc.ShareForUploadSession(user.ID, session); err != ErrShareNotFound {
+	if _, err := svc.ShareForUploadSession(user.ID, "drop"); !errors.Is(err, ErrShareNotFound) {
 		t.Fatalf("expected ErrShareNotFound for a drop that never landed, got %v", err)
 	}
 }
 
-func TestFirstLandedFileCreatesTheShare(t *testing.T) {
+// Every file of one drop belongs in the same Share, also when all of them land at
+// the same moment, and also when gusset calls the method again after a crash.
+func TestFilesOfOneDropMakeOneShare(t *testing.T) {
+	const files = 8
 	svc, user := newSharesService(t)
-	session := uuid.NewString()
 
-	pending := pendingForNewShare(user, session, "report.pdf")
-	if err := svc.ReserveWithID(pending); err != nil {
-		t.Fatalf("reserve: %v", err)
+	var running sync.WaitGroup
+	for range files {
+		u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true, NewShareTitle: "8 files"})
+		running.Go(func() {
+			if err := svc.SaveUpload(t.Context(), u, path); err != nil {
+				t.Errorf("save: %v", err)
+			}
+			if err := os.WriteFile(path, []byte("hello"), 0o600); err != nil {
+				t.Error(err)
+			}
+			if err := svc.SaveUpload(t.Context(), u, path); err != nil {
+				t.Errorf("save again: %v", err)
+			}
+		})
 	}
-
-	share, err := svc.ShareForPending(pending)
-	if err != nil {
-		t.Fatalf("share for pending: %v", err)
-	}
-	if share.Title != "report.pdf" || share.Mode != models.ShareModeSend {
-		t.Fatalf("unexpected share: %+v", share)
-	}
-	if _, err := svc.Commit(pending, share.ID, "report.pdf", 12, "application/pdf"); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
-
-	found, err := svc.ShareForUploadSession(user.ID, session)
-	if err != nil {
-		t.Fatalf("share for session: %v", err)
-	}
-	if found.ID != share.ID {
-		t.Fatalf("session resolved to %s, want %s", found.ID, share.ID)
-	}
-}
-
-// Every file of one drop belongs in the same Share, so only the first creates it.
-func TestLaterFilesJoinTheShareTheFirstCreated(t *testing.T) {
-	svc, user := newSharesService(t)
-	session := uuid.NewString()
-
-	first := pendingForNewShare(user, session, "2 files")
-	second := pendingForNewShare(user, session, "2 files")
-	for _, p := range []*models.PendingUpload{first, second} {
-		if err := svc.ReserveWithID(p); err != nil {
-			t.Fatalf("reserve: %v", err)
-		}
-	}
-
-	share, err := svc.ShareForPending(first)
-	if err != nil {
-		t.Fatalf("share for first: %v", err)
-	}
-	if _, err := svc.Commit(first, share.ID, "a.txt", 1, ""); err != nil {
-		t.Fatalf("commit first: %v", err)
-	}
-
-	again, err := svc.ShareForPending(second)
-	if err != nil {
-		t.Fatalf("share for second: %v", err)
-	}
-	if again.ID != share.ID {
-		t.Fatalf("second file made its own share %s, want %s", again.ID, share.ID)
-	}
+	running.Wait()
 
 	shares, err := svc.List(user.ID)
-	if err != nil {
-		t.Fatalf("list: %v", err)
+	if err != nil || len(shares) != 1 || len(shares[0].Files) != files || shares[0].Title != "8 files" {
+		t.Fatalf("one drop made these shares: %+v (err %v)", shares, err)
 	}
-	if len(shares) != 1 {
-		t.Fatalf("expected one share for one drop, got %d", len(shares))
+	if used, err := svc.shares.OwnerUsage(user.ID); err != nil || used != files*5 {
+		t.Fatalf("the reservations are still there: %d bytes (err %v)", used, err)
 	}
-}
-
-// An upload into an existing Share still goes exactly where it was told to.
-func TestPendingWithAShareIsUnaffected(t *testing.T) {
-	svc, user := newSharesService(t)
-
-	box, err := svc.Create(user.ID, dtos.CreateShareDto{Title: "Bids", Mode: string(models.ShareModeUploadBox)})
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	pending := &models.PendingUpload{
-		ID:              uuid.NewString(),
-		OwnerID:         user.ID,
-		ShareID:         box.ID,
-		UploadSessionID: uuid.NewString(),
-	}
-	if err := svc.ReserveWithID(pending); err != nil {
-		t.Fatalf("reserve: %v", err)
-	}
-
-	share, err := svc.ShareForPending(pending)
-	if err != nil {
-		t.Fatalf("share for pending: %v", err)
-	}
-	if share.ID != box.ID {
-		t.Fatalf("resolved to %s, want %s", share.ID, box.ID)
+	if _, err := svc.ShareForUploadSession("someone-else", "drop"); !errors.Is(err, ErrShareNotFound) {
+		t.Fatalf("another account gets the share of the drop: %v", err)
 	}
 }
 
-// A Share belongs to one account, so another account's id must not reach it.
-func TestShareForUploadSessionIsOwnerScoped(t *testing.T) {
+// The process can stop after the file is in its Share and before the database knows
+// it. The browser then continues, so gusset must still find the bytes.
+func TestAnUploadContinuesAfterACrashInSave(t *testing.T) {
 	svc, user := newSharesService(t)
-	session := uuid.NewString()
-
-	pending := pendingForNewShare(user, session, "report.pdf")
-	if err := svc.ReserveWithID(pending); err != nil {
-		t.Fatalf("reserve: %v", err)
-	}
-	share, err := svc.ShareForPending(pending)
-	if err != nil {
-		t.Fatalf("share for pending: %v", err)
-	}
-	if _, err := svc.Commit(pending, share.ID, "report.pdf", 12, ""); err != nil {
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
+	if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 
-	if _, err := svc.ShareForUploadSession("someone-else", session); err != ErrShareNotFound {
-		t.Fatalf("expected ErrShareNotFound for another account, got %v", err)
+	if err := svc.SaveUpload(t.Context(), u, path); err != nil {
+		t.Fatalf("save after the crash: %v", err)
+	}
+	share, err := svc.ShareForUploadSession(user.ID, "drop")
+	if err != nil {
+		t.Fatalf("share: %v", err)
+	}
+	if content, err := os.ReadFile(svc.storage.Path(share.ID, u.ID)); err != nil || string(content) != "hello" {
+		t.Fatalf("the file has %q (err %v)", content, err)
+	}
+}
+
+// A file that cannot move must leave nothing, so that the next attempt starts clean.
+func TestAFailedMoveLeavesNoShare(t *testing.T) {
+	svc, user := newSharesService(t)
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.SaveUpload(t.Context(), u, path); err == nil {
+		t.Fatal("the file does not exist, and the upload is saved")
+	}
+	if shares, err := svc.List(user.ID); err != nil || len(shares) != 0 {
+		t.Fatalf("expected no share, got %+v (err %v)", shares, err)
+	}
+}
+
+// The Owner can delete the Share at each moment of the last upload into it.
+func TestADeletedShareStaysDeleted(t *testing.T) {
+	inStorage := func(t *testing.T, svc *SharesService, u models.PendingUpload, path string) {
+		if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+	}
+	for name, before := range map[string]func(*testing.T, *SharesService, models.PendingUpload, string){
+		"before the save":                   func(*testing.T, *SharesService, models.PendingUpload, string) {},
+		"between the file and the database": inStorage,
+		"after a save that gusset does not know": func(t *testing.T, svc *SharesService, u models.PendingUpload, path string) {
+			inStorage(t, svc, u, path)
+			if err := svc.SaveStored(t.Context(), u); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, user := newSharesService(t)
+			drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
+			first, firstPath := upload(t, svc, drop)
+			if err := svc.SaveUpload(t.Context(), first, firstPath); err != nil {
+				t.Fatalf("save the first file: %v", err)
+			}
+			last, path := upload(t, svc, drop)
+			before(t, svc, last, path)
+			if err := svc.Delete(user.ID, last.ShareID); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
+
+			if err := svc.SaveUpload(t.Context(), last, path); !errors.Is(err, ErrShareNotFound) {
+				t.Errorf("expected ErrShareNotFound, got %v", err)
+			}
+			if shares, err := svc.List(user.ID); err != nil || len(shares) != 0 {
+				t.Errorf("the share is back: %+v (err %v)", shares, err)
+			}
+			if used, err := svc.shares.OwnerUsage(user.ID); err != nil || used != 0 {
+				t.Errorf("the reservation is still there: %d bytes (err %v)", used, err)
+			}
+			if _, err := os.Stat(svc.storage.Path(last.ShareID, last.ID)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the file is still on the disk (err %v)", err)
+			}
+		})
+	}
+}
+
+// The removal of a folder can take longer than the next upload of the same drop.
+func TestADeletionDoesNotTouchTheNextShareOfADrop(t *testing.T) {
+	svc, user := newSharesService(t)
+	drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
+	first, path := upload(t, svc, drop)
+	if err := svc.SaveUpload(t.Context(), first, path); err != nil {
+		t.Fatalf("save the first file: %v", err)
+	}
+	if err := svc.shares.Delete(first.ShareID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	next, path := upload(t, svc, drop)
+	if err := svc.SaveUpload(t.Context(), next, path); err != nil {
+		t.Fatalf("save the next file: %v", err)
+	}
+	if err := svc.storage.RemoveShare(first.ShareID); err != nil {
+		t.Fatalf("remove the folder: %v", err)
+	}
+
+	if _, err := os.Stat(svc.storage.Path(next.ShareID, next.ID)); err != nil {
+		t.Errorf("the next file is gone: %v", err)
+	}
+}
+
+// A client can use one session for a drop and for a Share that exists.
+func TestADropKeepsItsShareNextToAnUploadIntoADifferentOne(t *testing.T) {
+	svc, user := newSharesService(t)
+	drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
+	other := &models.Share{ID: "0", AccessToken: "other", OwnerID: user.ID, Mode: models.ShareModeSend}
+	if err := svc.shares.Create(other); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	first, firstPath := upload(t, svc, drop)
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, ShareID: other.ID, UploadSessionID: "drop"})
+	if err := svc.SaveUpload(t.Context(), u, path); err != nil {
+		t.Fatalf("save into the other share: %v", err)
+	}
+	if err := svc.SaveUpload(t.Context(), first, firstPath); err != nil {
+		t.Fatalf("save the first file: %v", err)
+	}
+
+	if next, _ := upload(t, svc, drop); next.ShareID != first.ShareID {
+		t.Errorf("the next file goes to %s, want %s", next.ShareID, first.ShareID)
+	}
+	if found, err := svc.ShareForUploadSession(user.ID, "drop"); err != nil || found.ID != first.ShareID {
+		t.Errorf("the session has the share %+v, want %s (err %v)", found, first.ShareID, err)
+	}
+}
+
+// gusset also cancels an upload whose save it does not know.
+func TestACancelRemovesOnlyAnUnsavedFile(t *testing.T) {
+	svc, user := newSharesService(t)
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
+	blob := svc.storage.Path(u.ShareID, u.ID)
+
+	for _, save := range []bool{true, false} {
+		if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+		if save {
+			if err := svc.SaveStored(t.Context(), u); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+		} else if err := svc.shares.Delete(u.ShareID); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		if err := svc.CancelUpload(t.Context(), u); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		if _, err := os.Stat(blob); (err == nil) != save {
+			t.Errorf("saved: %v, and the file: %v", save, err)
+		}
 	}
 }

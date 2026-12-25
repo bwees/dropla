@@ -1,11 +1,15 @@
 package controllers
 
 import (
+	"context"
+
 	"app/internal/dtos"
 	"app/internal/services"
 	"app/internal/storage"
 
-	"github.com/go-fuego/fuego"
+	"github.com/bwees/gusset"
+	"github.com/bwees/gusset/apperr"
+	"github.com/bwees/gusset/web"
 )
 
 type UsersController struct {
@@ -17,95 +21,76 @@ func NewUsersController(svc *services.AuthService, store *storage.Storage) *User
 	return &UsersController{svc: svc, storage: store}
 }
 
-func (c *UsersController) Register(api *fuego.Server) {
-	route := fuego.Group(api, "/users")
+func (c *UsersController) RegisterRoutes(r *web.Router) {
+	admin := web.Needs(permissionAdmin)
+	r.Get("/users/", c.list, web.Route{Access: admin, ID: "getUsers"})
+	r.Post("/users/", c.create, web.Route{Access: admin, ID: "createUser"})
+	r.Delete("/users/{id}", c.delete, web.Route{Access: admin, ID: "deleteUser"})
+	r.Post("/users/{id}/password", c.resetPassword, web.Route{Access: admin, ID: "resetUserPassword"})
+	r.Patch("/users/{id}/quota", c.setQuota, web.Route{Access: admin, ID: "setUserQuota"})
+}
 
-	fuego.Get(route, "/", func(ctx fuego.ContextNoBody) ([]dtos.UserDto, error) {
-		if _, err := requireAdmin(ctx.Request().Context()); err != nil {
-			return nil, err
-		}
+func (c *UsersController) list(context.Context, gusset.None) ([]dtos.UserDto, error) {
+	users, err := c.svc.ListUsers()
+	if err != nil {
+		return nil, err
+	}
 
-		users, err := c.svc.ListUsers()
-		if err != nil {
-			return nil, err
-		}
+	out := make([]dtos.UserDto, len(users))
+	for i := range users {
+		out[i] = userDto(&users[i])
+	}
+	return out, nil
+}
 
-		out := make([]dtos.UserDto, len(users))
-		for i := range users {
-			out[i] = userDto(&users[i])
-		}
-		return out, nil
-	}, fuego.OptionOperationID("getUsers"))
+func (c *UsersController) create(_ context.Context, in dtos.CreateUserDto) (dtos.UserDto, error) {
+	created, err := c.svc.CreateUser(in)
+	if err != nil {
+		return dtos.UserDto{}, err
+	}
+	return userDto(created), nil
+}
 
-	fuego.Post(route, "/", func(ctx fuego.ContextWithBody[dtos.CreateUserDto]) (dtos.UserDto, error) {
-		forceJSON(ctx.Response())
+type byID struct {
+	ID   string `path:"id"`
+	User CurrentUser
+}
 
-		if _, err := requireAdmin(ctx.Request().Context()); err != nil {
-			return dtos.UserDto{}, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.UserDto{}, err
-		}
-		created, err := c.svc.CreateUser(body)
-		if err != nil {
-			return dtos.UserDto{}, err
-		}
-		return userDto(created), nil
-	}, fuego.OptionOperationID("createUser"), fuego.OptionDefaultStatusCode(201))
+// Deleting an account cascades to its Shares, files and blobs. Links that
+// account handed out stop working, and none of it is recoverable.
+func (c *UsersController) delete(_ context.Context, in byID) (gusset.None, error) {
+	if in.ID == in.User.ID {
+		return gusset.None{}, apperr.Conflict("cannot delete your own account")
+	}
 
-	// Deleting an account cascades to its Shares, files and blobs. Links that
-	// account handed out stop working, and none of it is recoverable.
-	fuego.Delete(route, "/{id}", func(ctx fuego.ContextNoBody) (any, error) {
-		stripTrailer(ctx.Response())
+	shareIDs, err := c.svc.DeleteUser(in.ID)
+	if err != nil {
+		return gusset.None{}, err
+	}
+	for _, shareID := range shareIDs {
+		_ = c.storage.RemoveShare(shareID)
+	}
+	return gusset.None{}, nil
+}
 
-		current, err := requireAdmin(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
+type resetUserPasswordInput struct {
+	ID string `path:"id"`
+	dtos.SetPasswordDto
+}
 
-		id := ctx.PathParam("id")
-		if id == current.ID {
-			return nil, fuego.BadRequestError{Title: "Bad Request", Detail: "cannot delete your own account"}
-		}
+// Admins may reset anyone's password, including another admin's: they can
+// already delete any account, so withholding this would guard a lesser power.
+func (c *UsersController) resetPassword(_ context.Context, in resetUserPasswordInput) (gusset.None, error) {
+	return gusset.None{}, c.svc.ResetPassword(in.ID, in.NewPassword)
+}
 
-		shareIDs, err := c.svc.DeleteUser(id)
-		if err != nil {
-			return nil, err
-		}
-		for _, shareID := range shareIDs {
-			_ = c.storage.RemoveShare(shareID)
-		}
-		return nil, nil
-	}, fuego.OptionOperationID("deleteUser"), fuego.OptionDefaultStatusCode(204))
+type setQuotaInput struct {
+	ID string `path:"id"`
+	dtos.SetQuotaDto
+}
 
-	// Admins may reset anyone's password, including another admin's: they can
-	// already delete any account, so withholding this would guard a lesser power.
-	fuego.Post(route, "/{id}/password", func(ctx fuego.ContextWithBody[dtos.SetPasswordDto]) (any, error) {
-		stripTrailer(ctx.Response())
-
-		if _, err := requireAdmin(ctx.Request().Context()); err != nil {
-			return nil, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.svc.ResetPassword(ctx.PathParam("id"), body.NewPassword)
-	}, fuego.OptionOperationID("resetUserPassword"), fuego.OptionDefaultStatusCode(204))
-
-	fuego.Patch(route, "/{id}/quota", func(ctx fuego.ContextWithBody[dtos.SetQuotaDto]) (any, error) {
-		stripTrailer(ctx.Response())
-
-		if _, err := requireAdmin(ctx.Request().Context()); err != nil {
-			return nil, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.svc.SetQuota(ctx.PathParam("id"), body.QuotaBytes)
-	}, fuego.OptionOperationID("setUserQuota"), fuego.OptionDefaultStatusCode(204))
+func (c *UsersController) setQuota(_ context.Context, in setQuotaInput) (gusset.None, error) {
+	return gusset.None{}, c.svc.SetQuota(in.ID, in.QuotaBytes)
 }
 
 type TokensController struct {
@@ -116,53 +101,37 @@ func NewTokensController(svc *services.AuthService) *TokensController {
 	return &TokensController{svc: svc}
 }
 
-func (c *TokensController) Register(api *fuego.Server) {
-	route := fuego.Group(api, "/tokens")
+func (c *TokensController) RegisterRoutes(r *web.Router) {
+	r.Get("/tokens/", c.list, web.Route{Access: web.SignedIn(), ID: "getAccessTokens"})
+	r.Post("/tokens/", c.create, web.Route{Access: web.SignedIn(), ID: "createAccessToken"})
+	r.Delete("/tokens/{id}", c.delete, web.Route{Access: web.SignedIn(), ID: "deleteAccessToken"})
+}
 
-	fuego.Get(route, "/", func(ctx fuego.ContextNoBody) ([]dtos.AccessTokenDto, error) {
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
-		list, err := c.svc.ListAccessTokens(user.ID)
-		if err != nil {
-			return nil, err
-		}
+func (c *TokensController) list(_ context.Context, in userInput) ([]dtos.AccessTokenDto, error) {
+	list, err := c.svc.ListAccessTokens(in.User.ID)
+	if err != nil {
+		return nil, err
+	}
 
-		out := make([]dtos.AccessTokenDto, len(list))
-		for i, t := range list {
-			out[i] = dtos.AccessTokenDto{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, LastUsedAt: t.LastUsedAt}
-		}
-		return out, nil
-	}, fuego.OptionOperationID("getAccessTokens"))
+	out := make([]dtos.AccessTokenDto, len(list))
+	for i, t := range list {
+		out[i] = dtos.AccessTokenDto{ID: t.ID, Name: t.Name, CreatedAt: t.CreatedAt, LastUsedAt: t.LastUsedAt}
+	}
+	return out, nil
+}
 
-	// The response carries the only readable copy of the secret, inlined into a
-	// runnable command. Nothing re-displays it afterwards.
-	fuego.Post(route, "/", func(ctx fuego.ContextWithBody[dtos.CreateAccessTokenDto]) (dtos.AccessTokenCreatedDto, error) {
-		forceJSON(ctx.Response())
+type createTokenInput struct {
+	dtos.CreateAccessTokenDto
+	User   CurrentUser
+	Origin Origin
+}
 
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return dtos.AccessTokenCreatedDto{}, err
-		}
-		body, err := ctx.Body()
-		if err != nil {
-			return dtos.AccessTokenCreatedDto{}, err
-		}
-		created, err := c.svc.CreateAccessToken(user.ID, body.Name)
-		if err != nil {
-			return dtos.AccessTokenCreatedDto{}, err
-		}
-		return *created, nil
-	}, fuego.OptionOperationID("createAccessToken"), fuego.OptionDefaultStatusCode(201))
+// The response carries the only readable copy of the secret, inlined into a
+// runnable command. Nothing re-displays it afterwards.
+func (c *TokensController) create(_ context.Context, in createTokenInput) (*dtos.AccessTokenCreatedDto, error) {
+	return c.svc.CreateAccessToken(in.User.ID, in.Name, in.Origin.String())
+}
 
-	fuego.Delete(route, "/{id}", func(ctx fuego.ContextNoBody) (any, error) {
-		stripTrailer(ctx.Response())
-
-		user, err := requireUser(ctx.Request().Context())
-		if err != nil {
-			return nil, err
-		}
-		return nil, c.svc.DeleteAccessToken(user.ID, ctx.PathParam("id"))
-	}, fuego.OptionOperationID("deleteAccessToken"), fuego.OptionDefaultStatusCode(204))
+func (c *TokensController) delete(_ context.Context, in byID) (gusset.None, error) {
+	return gusset.None{}, c.svc.DeleteAccessToken(in.User.ID, in.ID)
 }

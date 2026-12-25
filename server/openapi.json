@@ -1,2704 +1,1999 @@
 {
-	"components": {
-		"schemas": {
-			"AccessTokenCreatedDto": {
-				"description": "AccessTokenCreatedDto schema",
-				"properties": {
-					"command": {
-						"type": "string"
-					},
-					"id": {
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					},
-					"token": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"command",
-					"id",
-					"name",
-					"token"
-				],
-				"type": "object"
-			},
-			"AccessTokenDto": {
-				"description": "AccessTokenDto schema",
-				"properties": {
-					"createdAt": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"id": {
-						"type": "string"
-					},
-					"lastUsedAt": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"name": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"createdAt",
-					"id",
-					"name"
-				],
-				"type": "object"
-			},
-			"CreateAccessTokenDto": {
-				"description": "CreateAccessTokenDto schema",
-				"properties": {
-					"name": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"name"
-				],
-				"type": "object"
-			},
-			"CreateShareDto": {
-				"description": "CreateShareDto schema",
-				"properties": {
-					"expiresInDays": {
-						"type": "integer"
-					},
-					"maxBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"maxDownloads": {
-						"type": "integer"
-					},
-					"maxFiles": {
-						"type": "integer"
-					},
-					"mode": {
-						"type": "string"
-					},
-					"notifyUrl": {
-						"type": "string"
-					},
-					"password": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"mode"
-				],
-				"type": "object"
-			},
-			"CreateUserDto": {
-				"description": "CreateUserDto schema",
-				"properties": {
-					"isAdmin": {
-						"type": "boolean"
-					},
-					"password": {
-						"minLength": 8,
-						"type": "string"
-					},
-					"username": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"password",
-					"username"
-				],
-				"type": "object"
-			},
-			"FinalizeResultDto": {
-				"description": "FinalizeResultDto schema",
-				"properties": {
-					"outcomes": {
-						"items": {
-							"properties": {
-								"accepted": {
-									"type": "boolean"
-								},
-								"name": {
-									"type": "string"
-								},
-								"reason": {
-									"type": "string"
-								},
-								"size": {
-									"format": "int64",
-									"type": "integer"
-								}
-							},
-							"required": [
-								"accepted",
-								"name",
-								"reason",
-								"size"
-							],
-							"type": "object",
-							"x-fuego-required-marker": true
-						},
-						"type": "array"
-					}
-				},
-				"required": [
-					"outcomes"
-				],
-				"type": "object"
-			},
-			"FinalizeUploadDto": {
-				"description": "FinalizeUploadDto schema",
-				"properties": {
-					"uploadSessionId": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"uploadSessionId"
-				],
-				"type": "object"
-			},
-			"HTTPError": {
-				"description": "HTTPError schema",
-				"properties": {
-					"detail": {
-						"description": "Human readable error message",
-						"type": "string"
-					},
-					"errors": {
-						"items": {
-							"properties": {
-								"more": {
-									"additionalProperties": {
-										"description": "Additional information about the error"
-									},
-									"description": "Additional information about the error",
-									"type": "object"
-								},
-								"name": {
-									"description": "For example, name of the parameter that caused the error",
-									"type": "string"
-								},
-								"reason": {
-									"description": "Human readable error message",
-									"type": "string"
-								}
-							},
-							"type": "object"
-						},
-						"type": "array"
-					},
-					"instance": {
-						"type": "string"
-					},
-					"status": {
-						"description": "HTTP status code",
-						"example": 403,
-						"type": "integer"
-					},
-					"title": {
-						"description": "Short title of the error",
-						"type": "string"
-					},
-					"type": {
-						"description": "URL of the error type. Can be used to lookup the error in a documentation",
-						"type": "string"
-					}
-				},
-				"type": "object"
-			},
-			"InstanceConfigDto": {
-				"description": "InstanceConfigDto schema",
-				"properties": {
-					"maxRequestBytes": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": [
-					"maxRequestBytes"
-				],
-				"type": "object"
-			},
-			"LoginDto": {
-				"description": "LoginDto schema",
-				"properties": {
-					"password": {
-						"type": "string"
-					},
-					"username": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"password",
-					"username"
-				],
-				"type": "object"
-			},
-			"PublicShareDto": {
-				"description": "PublicShareDto schema",
-				"properties": {
-					"files": {
-						"items": {
-							"properties": {
-								"downloadPath": {
-									"type": "string"
-								},
-								"name": {
-									"type": "string"
-								},
-								"size": {
-									"format": "int64",
-									"type": "integer"
-								}
-							},
-							"required": [
-								"downloadPath",
-								"name",
-								"size"
-							],
-							"type": "object",
-							"x-fuego-required-marker": true
-						},
-						"type": "array"
-					},
-					"mode": {
-						"type": "string"
-					},
-					"requiresPassword": {
-						"type": "boolean"
-					},
-					"state": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					},
-					"totalBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"unlocked": {
-						"type": "boolean"
-					},
-					"zipPath": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"files",
-					"mode",
-					"requiresPassword",
-					"state",
-					"title",
-					"totalBytes",
-					"unlocked",
-					"zipPath"
-				],
-				"type": "object"
-			},
-			"SetPasswordDto": {
-				"description": "SetPasswordDto schema",
-				"properties": {
-					"currentPassword": {
-						"type": "string"
-					},
-					"newPassword": {
-						"minLength": 8,
-						"type": "string"
-					}
-				},
-				"required": [
-					"newPassword"
-				],
-				"type": "object"
-			},
-			"SetQuotaDto": {
-				"description": "SetQuotaDto schema",
-				"properties": {
-					"quotaBytes": {
-						"format": "int64",
-						"nullable": true,
-						"type": "integer"
-					}
-				},
-				"type": "object"
-			},
-			"SetupStatusDto": {
-				"description": "SetupStatusDto schema",
-				"properties": {
-					"setupRequired": {
-						"type": "boolean"
-					}
-				},
-				"required": [
-					"setupRequired"
-				],
-				"type": "object"
-			},
-			"ShareDto": {
-				"description": "ShareDto schema",
-				"properties": {
-					"createdAt": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"downloads": {
-						"type": "integer"
-					},
-					"expired": {
-						"type": "boolean"
-					},
-					"expiresAt": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"files": {
-						"items": {
-							"properties": {
-								"byOwner": {
-									"type": "boolean"
-								},
-								"contentType": {
-									"type": "string"
-								},
-								"downloadPath": {
-									"type": "string"
-								},
-								"id": {
-									"type": "string"
-								},
-								"name": {
-									"type": "string"
-								},
-								"size": {
-									"format": "int64",
-									"type": "integer"
-								},
-								"uploadedAt": {
-									"format": "date-time",
-									"type": "string"
-								},
-								"uploaderLabel": {
-									"type": "string"
-								}
-							},
-							"required": [
-								"byOwner",
-								"contentType",
-								"downloadPath",
-								"id",
-								"name",
-								"size",
-								"uploadedAt",
-								"uploaderLabel"
-							],
-							"type": "object",
-							"x-fuego-required-marker": true
-						},
-						"type": "array"
-					},
-					"hasPassword": {
-						"type": "boolean"
-					},
-					"id": {
-						"type": "string"
-					},
-					"maxBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"maxDownloads": {
-						"type": "integer"
-					},
-					"maxFiles": {
-						"type": "integer"
-					},
-					"mode": {
-						"type": "string"
-					},
-					"notifyEnabled": {
-						"type": "boolean"
-					},
-					"notifyLastError": {
-						"type": "string"
-					},
-					"notifyLastErrorAt": {
-						"format": "date-time",
-						"type": "string"
-					},
-					"notifyUrl": {
-						"type": "string"
-					},
-					"password": {
-						"type": "string"
-					},
-					"path": {
-						"type": "string"
-					},
-					"publicUrl": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					},
-					"totalBytes": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": [
-					"createdAt",
-					"downloads",
-					"expired",
-					"files",
-					"hasPassword",
-					"id",
-					"mode",
-					"notifyEnabled",
-					"notifyLastError",
-					"notifyUrl",
-					"password",
-					"path",
-					"publicUrl",
-					"title",
-					"totalBytes"
-				],
-				"type": "object"
-			},
-			"StorageOverviewDto": {
-				"description": "StorageOverviewDto schema",
-				"properties": {
-					"freeBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"users": {
-						"items": {
-							"properties": {
-								"quotaBytes": {
-									"format": "int64",
-									"type": "integer"
-								},
-								"shareCount": {
-									"type": "integer"
-								},
-								"usedBytes": {
-									"format": "int64",
-									"type": "integer"
-								},
-								"userId": {
-									"type": "string"
-								},
-								"username": {
-									"type": "string"
-								}
-							},
-							"required": [
-								"quotaBytes",
-								"shareCount",
-								"usedBytes",
-								"userId",
-								"username"
-							],
-							"type": "object",
-							"x-fuego-required-marker": true
-						},
-						"type": "array"
-					}
-				},
-				"required": [
-					"freeBytes",
-					"users"
-				],
-				"type": "object"
-			},
-			"UnlockDto": {
-				"description": "UnlockDto schema",
-				"properties": {
-					"password": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"password"
-				],
-				"type": "object"
-			},
-			"UpdateShareDto": {
-				"description": "UpdateShareDto schema",
-				"properties": {
-					"expiresInDays": {
-						"type": "integer"
-					},
-					"maxBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"maxDownloads": {
-						"type": "integer"
-					},
-					"maxFiles": {
-						"type": "integer"
-					},
-					"notifyEnabled": {
-						"type": "boolean"
-					},
-					"notifyUrl": {
-						"type": "string"
-					},
-					"password": {
-						"type": "string"
-					},
-					"title": {
-						"type": "string"
-					}
-				},
-				"type": "object"
-			},
-			"UsageDto": {
-				"description": "UsageDto schema",
-				"properties": {
-					"quotaBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"shareCount": {
-						"type": "integer"
-					},
-					"usedBytes": {
-						"format": "int64",
-						"type": "integer"
-					}
-				},
-				"required": [
-					"quotaBytes",
-					"shareCount",
-					"usedBytes"
-				],
-				"type": "object"
-			},
-			"UserDto": {
-				"description": "UserDto schema",
-				"properties": {
-					"id": {
-						"type": "string"
-					},
-					"isAdmin": {
-						"type": "boolean"
-					},
-					"quotaBytes": {
-						"format": "int64",
-						"type": "integer"
-					},
-					"username": {
-						"type": "string"
-					}
-				},
-				"required": [
-					"id",
-					"isAdmin",
-					"username"
-				],
-				"type": "object"
-			},
-			"unknown-interface": {
-				"description": "unknown-interface schema"
-			}
-		}
-	},
-	"info": {
-		"description": "\nThis is the autogenerated OpenAPI documentation for your [Fuego](https://github.com/go-fuego/fuego) API.\n\nBelow is a Fuego Cheatsheet to help you get started. Don't hesitate to check the [Fuego documentation](https://go-fuego.dev) for more details.\n\nHappy coding! 🔥\n\n## Usage\n\n### Route registration\n\n```go\nfunc main() {\n\t// Create a new server\n\ts := fuego.NewServer()\n\n\t// Register some routes\n\tfuego.Post(s, \"/hello\", myController)\n\tfuego.Get(s, \"/myPath\", otherController)\n\tfuego.Put(s, \"/hello\", thirdController)\n\n\tadminRoutes := fuego.Group(s, \"/admin\")\n\tfuego.Use(adminRoutes, myMiddleware) // This middleware (for authentication, etc...) will be available for routes starting by /admin/*, \n\tfuego.Get(adminRoutes, \"/hello\", groupController) // This route will be available at /admin/hello\n\n\t// Start the server\n\ts.Start()\n}\n```\n\n### Basic controller\n\n```go\ntype MyBody struct {\n\tName string `json:\"name\" validate:\"required,max=30\"`\n}\n\ntype MyResponse struct {\n\tAnswer string `json:\"answer\"`\n}\n\nfunc hello(ctx fuego.ContextWithBody[MyBody]) (*MyResponse, error) {\n\tbody, err := ctx.Body()\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\n\treturn \u0026MyResponse{Answer: \"Hello \" + body.Name}, nil\n}\n```\n\n### Add openAPI information to the route\n\n```go\nimport (\n\t\"github.com/go-fuego/fuego\"\n\t\"github.com/go-fuego/fuego/option\"\n\t\"github.com/go-fuego/fuego/param\"\n)\n\nfunc main() {\n\ts := fuego.NewServer()\n\n\t// Custom OpenAPI options\n\tfuego.Post(s, \"/\", myController\n\t\toption.Description(\"This route does something...\"),\n\t\toption.Summary(\"This is my summary\"),\n\t\toption.Tags(\"MyTag\"), // A tag is set by default according to the return type (can be deactivated)\n\t\toption.Deprecated(), // Marks the route as deprecated in the OpenAPI spec\n\n\t\toption.Query(\"name\", \"Declares a query parameter with default value\", param.Default(\"Carmack\")),\n\t\toption.Header(\"Authorization\", \"Bearer token\", param.Required()),\n\t\toptionPagination,\n\t\toptionCustomBehavior,\n\t)\n\n\ts.Run()\n}\n\nvar optionPagination = option.Group(\n\toption.QueryInt(\"page\", \"Page number\", param.Default(1), param.Example(\"1st page\", 1), param.Example(\"42nd page\", 42)),\n\toption.QueryInt(\"perPage\", \"Number of items per page\"),\n)\n\nvar optionCustomBehavior = func(r *fuego.BaseRoute) {\n\tr.XXX = \"YYY\"\n}\n```\n\nThen, in the controller\n\n```go\ntype MyResponse struct {\n\tAnswer string `json:\"answer\"`\n}\n\nfunc getAllPets(ctx fuego.ContextNoBody) (*MyResponse, error) {\n\tname := ctx.QueryParam(\"name\")\n\tperPage, _ := ctx.QueryParamIntErr(\"per_page\")\n\n\treturn \u0026MyResponse{Answer: \"Hello \" + name}, nil\n}\n```\n",
-		"title": "OpenAPI",
-		"version": "0.0.1"
-	},
-	"openapi": "3.1.0",
-	"paths": {
-		"/api/auth/login": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func3`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "login",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/LoginDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.LoginDto",
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/UserDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func3",
-				"tags": [
-					"api",
-					"auth"
-				]
-			}
-		},
-		"/api/auth/logout": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func4`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "logout",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func4",
-				"tags": [
-					"api",
-					"auth"
-				]
-			}
-		},
-		"/api/auth/me": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func5`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getCurrentUser",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/UserDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func5",
-				"tags": [
-					"api",
-					"auth"
-				]
-			}
-		},
-		"/api/auth/password": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func6`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "changePassword",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/SetPasswordDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.SetPasswordDto",
-					"required": true
-				},
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func6",
-				"tags": [
-					"api",
-					"auth"
-				]
-			}
-		},
-		"/api/auth/setup": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getSetupStatus",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/SetupStatusDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api",
-					"auth"
-				]
-			},
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*AuthController).Register.func2`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "setup",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateUserDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.CreateUserDto",
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/UserDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func2",
-				"tags": [
-					"api",
-					"auth"
-				]
-			}
-		},
-		"/api/config": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*ConfigController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getInstanceConfig",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/InstanceConfigDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api"
-				]
-			}
-		},
-		"/api/s/{token}": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*PublicController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getPublicShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "token",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/PublicShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api",
-					"s"
-				]
-			}
-		},
-		"/api/s/{token}/unlock": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*PublicController).Register.func2`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "unlockShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "token",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/UnlockDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.UnlockDto",
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/PublicShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func2",
-				"tags": [
-					"api",
-					"s"
-				]
-			}
-		},
-		"/api/s/{token}/uploads/finalise": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*PublicController).Register.func3`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "finaliseUpload",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "token",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/FinalizeUploadDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.FinalizeUploadDto",
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/FinalizeResultDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func3",
-				"tags": [
-					"api",
-					"s"
-				]
-			}
-		},
-		"/api/shares/": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getShares",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"items": {
-										"$ref": "#/components/schemas/ShareDto"
-									},
-									"type": "array"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api",
-					"shares"
-				]
-			},
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func2`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "createShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateShareDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.CreateShareDto",
-					"required": true
-				},
-				"responses": {
-					"201": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ShareDto"
-								}
-							}
-						},
-						"description": "Created"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func2",
-				"tags": [
-					"api",
-					"shares"
-				]
-			}
-		},
-		"/api/shares/{id}": {
-			"delete": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func5`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "deleteShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func5",
-				"tags": [
-					"api",
-					"shares"
-				]
-			},
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func3`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func3",
-				"tags": [
-					"api",
-					"shares"
-				]
-			},
-			"patch": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func4`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "updateShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/UpdateShareDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.UpdateShareDto",
-					"required": true
-				},
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func4",
-				"tags": [
-					"api",
-					"shares"
-				]
-			}
-		},
-		"/api/shares/{id}/files/{fileId}": {
-			"delete": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func7`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "deleteShareFile",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "fileId",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func7",
-				"tags": [
-					"api",
-					"shares"
-				]
-			}
-		},
-		"/api/shares/{id}/rotate-link": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func6`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "rotateShareLink",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func6",
-				"tags": [
-					"api",
-					"shares"
-				]
-			}
-		},
-		"/api/storage/": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func10`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getStorageOverview",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/StorageOverviewDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func10",
-				"tags": [
-					"api",
-					"storage"
-				]
-			}
-		},
-		"/api/tokens/": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*TokensController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getAccessTokens",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"items": {
-										"$ref": "#/components/schemas/AccessTokenDto"
-									},
-									"type": "array"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api",
-					"tokens"
-				]
-			},
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*TokensController).Register.func2`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "createAccessToken",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateAccessTokenDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.CreateAccessTokenDto",
-					"required": true
-				},
-				"responses": {
-					"201": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/AccessTokenCreatedDto"
-								}
-							}
-						},
-						"description": "Created"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func2",
-				"tags": [
-					"api",
-					"tokens"
-				]
-			}
-		},
-		"/api/tokens/{id}": {
-			"delete": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*TokensController).Register.func3`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "deleteAccessToken",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func3",
-				"tags": [
-					"api",
-					"tokens"
-				]
-			}
-		},
-		"/api/upload-sessions/{sessionId}/share": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func8`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getUploadSessionShare",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "sessionId",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/ShareDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func8",
-				"tags": [
-					"api",
-					"upload-sessions"
-				]
-			}
-		},
-		"/api/usage/": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*SharesController).Register.func9`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getUsage",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/UsageDto"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func9",
-				"tags": [
-					"api",
-					"usage"
-				]
-			}
-		},
-		"/api/users/": {
-			"get": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*UsersController).Register.func1`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "getUsers",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"200": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"items": {
-										"$ref": "#/components/schemas/UserDto"
-									},
-									"type": "array"
-								}
-							}
-						},
-						"description": "OK"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func1",
-				"tags": [
-					"api",
-					"users"
-				]
-			},
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*UsersController).Register.func2`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "createUser",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/CreateUserDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.CreateUserDto",
-					"required": true
-				},
-				"responses": {
-					"201": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/UserDto"
-								}
-							}
-						},
-						"description": "Created"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func2",
-				"tags": [
-					"api",
-					"users"
-				]
-			}
-		},
-		"/api/users/{id}": {
-			"delete": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*UsersController).Register.func3`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "deleteUser",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func3",
-				"tags": [
-					"api",
-					"users"
-				]
-			}
-		},
-		"/api/users/{id}/password": {
-			"post": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*UsersController).Register.func4`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "resetUserPassword",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/SetPasswordDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.SetPasswordDto",
-					"required": true
-				},
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func4",
-				"tags": [
-					"api",
-					"users"
-				]
-			}
-		},
-		"/api/users/{id}/quota": {
-			"patch": {
-				"description": "#### Controller: \n\n`app/internal/controllers.(*UsersController).Register.func5`\n\n#### Middlewares:\n\n- `app/internal/controllers.(*AuthMiddleware).Handler`\n\n---\n\n",
-				"operationId": "setUserQuota",
-				"parameters": [
-					{
-						"in": "header",
-						"name": "Accept",
-						"schema": {
-							"type": "string"
-						}
-					},
-					{
-						"in": "path",
-						"name": "id",
-						"required": true,
-						"schema": {
-							"type": "string"
-						}
-					}
-				],
-				"requestBody": {
-					"content": {
-						"application/json": {
-							"schema": {
-								"$ref": "#/components/schemas/SetQuotaDto"
-							}
-						}
-					},
-					"description": "Request body for dtos.SetQuotaDto",
-					"required": true
-				},
-				"responses": {
-					"204": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/unknown-interface"
-								}
-							}
-						},
-						"description": "No Content"
-					},
-					"400": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Bad Request _(validation or deserialization error)_"
-					},
-					"500": {
-						"content": {
-							"application/json": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							},
-							"application/xml": {
-								"schema": {
-									"$ref": "#/components/schemas/HTTPError"
-								}
-							}
-						},
-						"description": "Internal Server Error _(panics)_"
-					},
-					"default": {
-						"description": ""
-					}
-				},
-				"summary": "func5",
-				"tags": [
-					"api",
-					"users"
-				]
-			}
-		}
-	},
-	"tags": [
-		{
-			"name": "api"
-		},
-		{
-			"name": "auth"
-		},
-		{
-			"name": "s"
-		},
-		{
-			"name": "shares"
-		},
-		{
-			"name": "storage"
-		},
-		{
-			"name": "tokens"
-		},
-		{
-			"name": "upload-sessions"
-		},
-		{
-			"name": "usage"
-		},
-		{
-			"name": "users"
-		}
-	]
+  "components": {
+    "schemas": {
+      "AccessTokenCreatedDto": {
+        "additionalProperties": false,
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "token",
+          "command"
+        ],
+        "type": "object"
+      },
+      "AccessTokenDto": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lastUsedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ChangePasswordInput": {
+        "additionalProperties": false,
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "CreateShareInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresInDays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxDownloads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxFiles": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ShareMode"
+          },
+          "notifyUrl": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "CreateTokenInput": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "CreateUserDto": {
+        "additionalProperties": false,
+        "properties": {
+          "isAdmin": {
+            "type": "boolean"
+          },
+          "password": {
+            "minLength": 8,
+            "type": "string"
+          },
+          "username": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "Field": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "description": "Name of the JSON field or parameter, such as members[0].userId",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "message"
+        ],
+        "type": "object"
+      },
+      "FinaliseInput": {
+        "additionalProperties": false,
+        "properties": {
+          "uploadSessionId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "uploadSessionId"
+        ],
+        "type": "object"
+      },
+      "FinalizeResultDto": {
+        "additionalProperties": false,
+        "properties": {
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/UploadOutcomeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcomes"
+        ],
+        "type": "object"
+      },
+      "InstanceConfigDto": {
+        "additionalProperties": false,
+        "properties": {
+          "maxRequestBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "maxRequestBytes"
+        ],
+        "type": "object"
+      },
+      "LoginInput": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "username": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Stable text for programs",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Text for a person",
+            "type": "string"
+          },
+          "errors": {
+            "description": "Wrong fields of the input",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "type": "array"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "status": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "title",
+          "code",
+          "requestId"
+        ],
+        "type": "object"
+      },
+      "PublicFileDto": {
+        "additionalProperties": false,
+        "properties": {
+          "downloadPath": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "downloadPath"
+        ],
+        "type": "object"
+      },
+      "PublicShareDto": {
+        "additionalProperties": false,
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PublicFileDto"
+            },
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ShareMode"
+          },
+          "requiresPassword": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "unlocked": {
+            "type": "boolean"
+          },
+          "zipPath": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "mode",
+          "state",
+          "requiresPassword",
+          "unlocked",
+          "files",
+          "totalBytes",
+          "zipPath"
+        ],
+        "type": "object"
+      },
+      "ResetUserPasswordInput": {
+        "additionalProperties": false,
+        "properties": {
+          "currentPassword": {
+            "type": "string"
+          },
+          "newPassword": {
+            "minLength": 8,
+            "type": "string"
+          }
+        },
+        "required": [
+          "newPassword"
+        ],
+        "type": "object"
+      },
+      "SetQuotaInput": {
+        "additionalProperties": false,
+        "properties": {
+          "quotaBytes": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "quotaBytes"
+        ],
+        "type": "object"
+      },
+      "SetupInput": {
+        "additionalProperties": false,
+        "properties": {
+          "isAdmin": {
+            "type": "boolean"
+          },
+          "password": {
+            "minLength": 8,
+            "type": "string"
+          },
+          "username": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ],
+        "type": "object"
+      },
+      "SetupStatusDto": {
+        "additionalProperties": false,
+        "properties": {
+          "setupRequired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "setupRequired"
+        ],
+        "type": "object"
+      },
+      "ShareDto": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "downloads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ShareFileDto"
+            },
+            "type": "array"
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "maxBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxDownloads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxFiles": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/ShareMode"
+          },
+          "notifyEnabled": {
+            "type": "boolean"
+          },
+          "notifyLastError": {
+            "type": "string"
+          },
+          "notifyLastErrorAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "notifyUrl": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "publicUrl": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "mode",
+          "path",
+          "publicUrl",
+          "hasPassword",
+          "password",
+          "expired",
+          "downloads",
+          "notifyUrl",
+          "notifyEnabled",
+          "notifyLastError",
+          "totalBytes",
+          "files",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "ShareFileDto": {
+        "additionalProperties": false,
+        "properties": {
+          "byOwner": {
+            "type": "boolean"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "downloadPath": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "uploadedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "uploaderLabel": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "size",
+          "contentType",
+          "byOwner",
+          "uploaderLabel",
+          "uploadedAt",
+          "downloadPath"
+        ],
+        "type": "object"
+      },
+      "ShareMode": {
+        "enum": [
+          "send",
+          "upload_box"
+        ],
+        "type": "string"
+      },
+      "StorageOverviewDto": {
+        "additionalProperties": false,
+        "properties": {
+          "freeBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "users": {
+            "items": {
+              "$ref": "#/components/schemas/StorageRowDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "users",
+          "freeBytes"
+        ],
+        "type": "object"
+      },
+      "StorageRowDto": {
+        "additionalProperties": false,
+        "properties": {
+          "quotaBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "shareCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "usedBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "userId": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "username",
+          "usedBytes",
+          "quotaBytes",
+          "shareCount"
+        ],
+        "type": "object"
+      },
+      "UnlockInput": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "UpdateShareInput": {
+        "additionalProperties": false,
+        "properties": {
+          "expiresInDays": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxDownloads": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxFiles": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "notifyEnabled": {
+            "type": "boolean"
+          },
+          "notifyUrl": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UploadOutcomeDto": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "size": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "size",
+          "accepted",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "UsageDto": {
+        "additionalProperties": false,
+        "properties": {
+          "quotaBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "shareCount": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "usedBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "usedBytes",
+          "quotaBytes",
+          "shareCount"
+        ],
+        "type": "object"
+      },
+      "UserDto": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "isAdmin": {
+            "type": "boolean"
+          },
+          "quotaBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "username",
+          "isAdmin"
+        ],
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "cookie": {
+        "in": "cookie",
+        "name": "session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "title": "dropla",
+    "version": "(devel)"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/auth/login": {
+      "post": {
+        "operationId": "login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logout",
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/password": {
+      "post": {
+        "operationId": "changePassword",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/setup": {
+      "get": {
+        "operationId": "getSetupStatus",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatusDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "setup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/config": {
+      "get": {
+        "operationId": "getInstanceConfig",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceConfigDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "config"
+        ]
+      }
+    },
+    "/api/s/{token}": {
+      "get": {
+        "operationId": "getPublicShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/s/{token}/unlock": {
+      "post": {
+        "operationId": "unlockShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/s/{token}/uploads/finalise": {
+      "post": {
+        "operationId": "finaliseUpload",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FinaliseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinalizeResultDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/api/shares/": {
+      "get": {
+        "operationId": "getShares",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ShareDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      },
+      "post": {
+        "operationId": "createShare",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateShareInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/shares/{id}": {
+      "delete": {
+        "operationId": "deleteShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      },
+      "get": {
+        "operationId": "getShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      },
+      "patch": {
+        "operationId": "updateShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateShareInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/shares/{id}/all.zip": {
+      "get": {
+        "operationId": "downloadShareZip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "downloads"
+        ]
+      }
+    },
+    "/api/shares/{id}/f/{fileId}": {
+      "get": {
+        "operationId": "downloadShareFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "downloads"
+        ]
+      }
+    },
+    "/api/shares/{id}/files/{fileId}": {
+      "delete": {
+        "operationId": "deleteShareFile",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "fileId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/shares/{id}/rotate-link": {
+      "post": {
+        "operationId": "rotateShareLink",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/storage/": {
+      "get": {
+        "operationId": "getStorageOverview",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageOverviewDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ],
+        "x-permission": "admin"
+      }
+    },
+    "/api/tokens/": {
+      "get": {
+        "operationId": "getAccessTokens",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AccessTokenDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "tokens"
+        ]
+      },
+      "post": {
+        "operationId": "createAccessToken",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTokenInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessTokenCreatedDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "tokens"
+        ]
+      }
+    },
+    "/api/tokens/{id}": {
+      "delete": {
+        "operationId": "deleteAccessToken",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "tokens"
+        ]
+      }
+    },
+    "/api/upload-sessions/{sessionId}/share": {
+      "get": {
+        "operationId": "getUploadSessionShare",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sessionId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShareDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/usage/": {
+      "get": {
+        "operationId": "getUsage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "shares"
+        ]
+      }
+    },
+    "/api/users/": {
+      "get": {
+        "operationId": "getUsers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-permission": "admin"
+      },
+      "post": {
+        "operationId": "createUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUserDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDto"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-permission": "admin"
+      }
+    },
+    "/api/users/{id}": {
+      "delete": {
+        "operationId": "deleteUser",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-permission": "admin"
+      }
+    },
+    "/api/users/{id}/password": {
+      "post": {
+        "operationId": "resetUserPassword",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetUserPasswordInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-permission": "admin"
+      }
+    },
+    "/api/users/{id}/quota": {
+      "patch": {
+        "operationId": "setUserQuota",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetQuotaInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "cookie": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-permission": "admin"
+      }
+    },
+    "/s/{token}/all.zip": {
+      "get": {
+        "operationId": "downloadPublicZip",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [],
+        "tags": [
+          "downloads"
+        ]
+      }
+    }
+  }
 }

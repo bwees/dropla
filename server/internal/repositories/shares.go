@@ -1,11 +1,14 @@
 package repositories
 
 import (
+	"database/sql"
+	"errors"
 	"time"
 
 	"app/internal/database/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type SharesRepository struct {
@@ -63,8 +66,39 @@ func (r *SharesRepository) IncrementDownloads(id string) error {
 		UpdateColumn("downloads", gorm.Expr("downloads + 1")).Error
 }
 
-func (r *SharesRepository) CreateFile(f *models.ShareFile) error {
-	return r.db.Create(f).Error
+// SaveFile adds the file of an upload and ends its reservation. It answers false if
+// the upload is cancelled or its Share is deleted. A second call changes nothing.
+// newShare is nil for an upload into a Share that exists.
+func (r *SharesRepository) SaveFile(upload models.PendingUpload, newShare *models.Share, f *models.ShareFile) (bool, error) {
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		err := tx.Take(&models.ShareFile{}, "id = ?", f.ID).Error
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		reservation := tx.Delete(&models.PendingUpload{}, "id = ?", upload.ID)
+		if reservation.Error != nil {
+			return reservation.Error
+		}
+		// The start of a second server deletes the reservation of a single request.
+		if reservation.RowsAffected == 0 && upload.Resumable {
+			return gorm.ErrRecordNotFound
+		}
+
+		if newShare != nil {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(newShare).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Take(&models.Share{}, "id = ?", f.ShareID).Error; err != nil {
+			return err
+		}
+		return tx.Create(f).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (r *SharesRepository) GetFile(shareID, fileID string) (*models.ShareFile, error) {
@@ -85,15 +119,15 @@ func (r *SharesRepository) FilesForSession(sessionID string) ([]models.ShareFile
 
 // ShareForUploadSession resolves the Share one drop's files landed in, which for
 // a drop that created its own Share is the only way back to it: the client knew
-// no Share when it started. Nil when nothing landed.
-func (r *SharesRepository) ShareForUploadSession(sessionID string) (*models.Share, error) {
-	f := models.ShareFile{}
-	file, err := notFoundAsNil(&f, r.db.Order("uploaded_at").
-		First(&f, "upload_session_id = ?", sessionID).Error)
-	if err != nil || file == nil {
-		return nil, err
-	}
-	return r.Get(file.ShareID)
+// no Share when it started. Nil when nothing landed. A client can use the session
+// also for a different Share, so the one of the drop comes first.
+func (r *SharesRepository) ShareForUploadSession(ownerID, sessionID string) (*models.Share, error) {
+	s := models.Share{}
+	return notFoundAsNil(&s, r.db.Preload("Files").
+		Joins("JOIN share_file ON share_file.share_id = share.id AND share_file.upload_session_id = ?", sessionID).
+		Where("share.owner_id = ?", ownerID).
+		Order(clause.OrderBy{Expression: gorm.Expr("share.drop_session_id IS ? DESC, share_file.uploaded_at", sessionID)}).
+		Take(&s).Error)
 }
 
 // ShareUsage reports the committed bytes and file count of one Share, used for
@@ -169,19 +203,33 @@ func (r *SharesRepository) CreatePendingUpload(p *models.PendingUpload) error {
 	return r.db.Create(p).Error
 }
 
-func (r *SharesRepository) GetPendingUpload(id string) (*models.PendingUpload, error) {
-	p := models.PendingUpload{}
-	return notFoundAsNil(&p, r.db.First(&p, "id = ?", id).Error)
+// CreatePendingUploadOfDrop replaces the ShareID with the one that the other files of
+// the drop have, so that the primary key permits only one Share. After the deletion of
+// that Share, the drop gets a new ID, because the old folder can still be in deletion.
+func (r *SharesRepository) CreatePendingUploadOfDrop(p *models.PendingUpload) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var used []string
+		err := tx.Raw(`SELECT share_id FROM pending_upload WHERE new_share AND owner_id = @owner AND upload_session_id = @session
+			UNION SELECT id FROM share WHERE owner_id = @owner AND drop_session_id = @session`,
+			sql.Named("owner", p.OwnerID), sql.Named("session", p.UploadSessionID)).Scan(&used).Error
+		if err != nil {
+			return err
+		}
+		if len(used) > 0 {
+			p.ShareID = used[0]
+		}
+		return tx.Create(p).Error
+	})
 }
 
 func (r *SharesRepository) DeletePendingUpload(id string) error {
 	return r.db.Delete(&models.PendingUpload{}, "id = ?", id).Error
 }
 
-func (r *SharesRepository) PendingUploadsOlderThan(cutoff time.Time) ([]models.PendingUpload, error) {
-	out := []models.PendingUpload{}
-	err := r.db.Where("created_at < ?", cutoff).Find(&out).Error
-	return out, err
+// DeleteInterruptedUploads ends the reservations that no upload can use after a
+// restart: a single request, or an upload in parts from before dropla used gusset.
+func (r *SharesRepository) DeleteInterruptedUploads() error {
+	return r.db.Delete(&models.PendingUpload{}, "resumable = ?", false).Error
 }
 
 func (r *SharesRepository) CountPendingForShare(shareID string) (int64, error) {

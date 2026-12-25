@@ -1,4 +1,4 @@
-// Package tokens mints and hashes the opaque secrets dropla hands out.
+// Package tokens mints the opaque secrets dropla hands out.
 //
 // Identity and capability are deliberately separate concerns: a Share's UUID is
 // its identity and grants nothing, while its access token is the capability that
@@ -9,15 +9,13 @@ package tokens
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 )
 
 const (
-	shareBytes   = 16
-	sessionBytes = 32
-	accessPrefix = "dpla_"
+	shareBytes       = 16
+	accessTokenBytes = 32
+	accessPrefix     = "dpla_"
 )
 
 func random(n int) string {
@@ -36,14 +34,6 @@ func Share() string { return random(shareBytes) }
 // revoke every outstanding unlock.
 func Unlock() string { return random(shareBytes) }
 
-func Session() string { return random(sessionBytes) }
-
 // Access mints a CLI token. The prefix makes it recognisable in a log or a
 // secret-scanning report.
-func Access() string { return accessPrefix + random(sessionBytes) }
-
-// Hash is used for anything stored at rest rather than compared in the clear.
-func Hash(token string) string {
-	sum := sha256.Sum256([]byte(token))
-	return hex.EncodeToString(sum[:])
-}
+func Access() string { return accessPrefix + random(accessTokenBytes) }

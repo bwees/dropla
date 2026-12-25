@@ -186,7 +186,7 @@ export class UploadBatch {
 			item.status = 'uploading';
 
 			const upload = new tus.Upload(item.file, {
-				endpoint: '/api/uploads/',
+				endpoint: uploadAddress(item.file, this.sessionId, this.options),
 				// An uncapped origin takes the file in a single request. Splitting it
 				// costs a round trip per boundary and, on network storage, a forced
 				// flush — so it is done only where a proxy would otherwise refuse the
@@ -194,14 +194,6 @@ export class UploadBatch {
 				chunkSize: maxBytes > 0 ? maxBytes : Number.POSITIVE_INFINITY,
 				removeFingerprintOnSuccess: true,
 				retryDelays: [0, 1000, 3000, 5000, 10000],
-				metadata: {
-					filename: item.file.name,
-					filetype: item.file.type,
-					shareToken: this.options.shareToken ?? '',
-					newShareTitle: this.options.newShareTitle ?? '',
-					uploadSessionId: this.sessionId,
-					uploaderLabel: this.options.uploaderLabel ?? ''
-				},
 				onProgress: (sent) => {
 					item.uploaded = sent;
 				},
@@ -216,7 +208,7 @@ export class UploadBatch {
 					item.error = readableTusError(error);
 					item.resetRate();
 					// Terminate so the server drops this upload's quota reservation now
-					// rather than at the next abandoned-upload sweep.
+					// rather than after ABANDONED_UPLOAD_AFTER.
 					void upload.abort(true).catch(() => {});
 					resolve();
 				}
@@ -226,6 +218,19 @@ export class UploadBatch {
 			upload.start();
 		});
 	}
+}
+
+function uploadAddress(file: File, session: string, options: UploadBatchOptions): string {
+	const values = {
+		name: file.name,
+		type: file.type,
+		session,
+		share: options.shareToken ?? '',
+		title: options.newShareTitle ?? '',
+		uploader: options.uploaderLabel ?? ''
+	};
+	const query = Object.entries(values).map(([key, value]) => `${key}=${encodeURIComponent(value)}`);
+	return `/api/uploads?${query.join('&')}`;
 }
 
 // tus surfaces the server's response inside the error message; pull out the

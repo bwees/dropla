@@ -21,9 +21,7 @@ const (
 	ShareModeUploadBox ShareMode = "upload_box"
 )
 
-func (m ShareMode) Valid() bool {
-	return m == ShareModeSend || m == ShareModeUploadBox
-}
+func (ShareMode) Values() []ShareMode { return []ShareMode{ShareModeSend, ShareModeUploadBox} }
 
 type Share struct {
 	ID      string    `gorm:"primaryKey" json:"id"`
@@ -59,6 +57,9 @@ type Share struct {
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+
+	// DropSessionID is the upload session that created this Share, or empty.
+	DropSessionID string `gorm:"index" json:"dropSessionId"`
 
 	Files []ShareFile `gorm:"foreignKey:ShareID" json:"files"`
 }

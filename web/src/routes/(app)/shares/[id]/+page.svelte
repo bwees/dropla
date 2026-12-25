@@ -21,7 +21,7 @@
 		rotateShareLink,
 		updateShare,
 		type ShareDto,
-		type UpdateShareDto
+		type UpdateShareInput
 	} from '$lib/sdk';
 	import { UploadBatch } from '$lib/transfer/upload.svelte';
 	import { formatBytes, formatDate, formatExpiry } from '$lib/utils/format';
@@ -118,7 +118,7 @@
 	async function save() {
 		if (!share) return;
 
-		const payload: UpdateShareDto = {};
+		const payload: UpdateShareInput = {};
 		if (title.trim() && title.trim() !== share.title) payload.title = title.trim();
 		if (Number(expiry) !== currentExpiryDays) payload.expiresInDays = Number(expiry);
 

@@ -6,12 +6,12 @@
 	import { Input } from '$lib/components/ui/input';
 	import { Label } from '$lib/components/ui/label';
 	import * as Select from '$lib/components/ui/select';
-	import type { CreateShareDto } from '$lib/sdk';
+	import type { CreateShareInput } from '$lib/sdk';
 
 	let {
 		open = $bindable(false),
 		onCreate
-	}: { open?: boolean; onCreate: (payload: CreateShareDto) => Promise<void> } = $props();
+	}: { open?: boolean; onCreate: (payload: CreateShareInput) => Promise<void> } = $props();
 
 	let title = $state('');
 	let maxFiles = $state('');
@@ -33,7 +33,7 @@
 	);
 
 	async function submit() {
-		const payload: CreateShareDto = { title: title.trim() || 'Upload Box', mode: 'upload_box' };
+		const payload: CreateShareInput = { title: title.trim() || 'Upload Box', mode: 'upload_box' };
 
 		if (maxFiles.trim()) payload.maxFiles = Number(maxFiles);
 		if (maxBytes > 0) payload.maxBytes = maxBytes;

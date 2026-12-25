@@ -113,12 +113,33 @@ func TestTruncatedArchiveIsAlwaysDetectable(t *testing.T) {
 	}
 }
 
-func TestZip64WidensDescriptorAtTheBoundary(t *testing.T) {
-	small := perEntryOverhead(5, uint32Max-1, true)
-	large := perEntryOverhead(5, uint32Max, true)
+// The 32-bit and the 16-bit limits of the format add records, and each one changes
+// the length. The archives are too large for memory, so only their length counts.
+func TestSizeIsExactForLargeArchives(t *testing.T) {
+	const gib = 1 << 30
+	mod := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
+	many := make([]Entry, max16+5)
+	for i := range many {
+		many[i] = entry("f.bin", 1, mod)
+	}
 
-	// 8 more descriptor bytes plus a 28-byte central-directory extra field.
-	if large-small != 8+28 {
-		t.Fatalf("expected Zip64 to add 36 bytes of overhead, added %d", large-small)
+	for name, entries := range map[string][]Entry{
+		"one file above the limit":           {entry("a", 4*gib+1, mod)},
+		"one file at the limit":              {entry("a", max32, mod)},
+		"one file below the limit":           {entry("a", max32-1, mod)},
+		"a directory that starts below it":   {entry("a", max32-156, mod), entry("b", 50, mod), entry("c", 1, mod)},
+		"files that start above the limit":   {entry("a", 3*gib, mod), entry("b", 2*gib, mod), entry("c", 1, mod)},
+		"more files than a 16-bit count has": many,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			written := &counter{}
+			if err := Write(written, entries); err != nil {
+				t.Fatal(err)
+			}
+			if got := Size(entries); got != written.bytes {
+				t.Errorf("predicted %d bytes, wrote %d (off by %d)", got, written.bytes, written.bytes-got)
+			}
+		})
 	}
 }

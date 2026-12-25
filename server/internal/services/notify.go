@@ -1,65 +1,78 @@
 package services
 
 import (
+	"context"
+	"errors"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/url"
 	"strings"
 	"time"
 
 	"app/internal/config"
-	"app/internal/database/models"
 	"app/internal/repositories"
 
+	"github.com/bwees/gusset"
 	"github.com/nicholas-fedor/shoutrrr"
 	"github.com/nicholas-fedor/shoutrrr/pkg/types"
 )
 
+// UploadBoxArrival is the job for files that landed in an Upload Box.
+type UploadBoxArrival struct {
+	ShareID       string `json:"shareId"`
+	Files         int    `json:"files"`
+	UploaderLabel string `json:"uploaderLabel"`
+}
+
 type NotifyService struct {
+	config config.Config
 	shares *repositories.SharesRepository
 }
 
-func NewNotifyService(shares *repositories.SharesRepository) *NotifyService {
-	return &NotifyService{shares: shares}
+func NewNotifyService(c config.Config, shares *repositories.SharesRepository) *NotifyService {
+	return &NotifyService{config: c, shares: shares}
 }
 
-// UploadBoxArrival tells the Owner that files landed, using whatever shoutrrr URL
+func (s *NotifyService) RegisterHandlers(h *gusset.Handlers) {
+	h.Job(s.tellOwner, gusset.HandlerOptions{Attempts: 1})
+}
+
+// tellOwner tells the Owner that files landed, using whatever shoutrrr URL
 // they configured — ntfy, Discord, Telegram, Slack, smtp and so on.
 //
 // Filenames are deliberately omitted. The Owner may see them in the app, but a
 // notification travels through a third-party service, and they opted into that
 // service rather than into publishing their Share listing.
 //
-// Dispatch is fire-and-forget so a slow or dead target can never delay or fail an
-// upload. There are no retries; instead the last error is stored on the Share and
+// It is a job so a slow or dead target can never delay or fail an upload. There
+// are no retries; instead the last error is stored on the Share and
 // surfaced in the dashboard, because silent notification failure is the classic
 // version of this bug — a mistyped URL must not look like "nobody uploaded".
-func (s *NotifyService) UploadBoxArrival(share *models.Share, fileCount int, label string) {
+func (s *NotifyService) tellOwner(_ context.Context, arrival UploadBoxArrival) error {
+	share, err := s.shares.Get(arrival.ShareID)
+	if err != nil || share == nil {
+		return err
+	}
 	if !share.NotifyEnabled || strings.TrimSpace(share.NotifyURL) == "" {
-		return
+		return nil
 	}
 
-	go func() {
-		message := fmt.Sprintf("%d file%s arrived in %q",
-			fileCount, plural(fileCount), share.Title)
-		if label != "" {
-			message += fmt.Sprintf(" — from %q (self-declared)", label)
-		}
+	message := fmt.Sprintf("%d file%s arrived in %q",
+		arrival.Files, plural(arrival.Files), share.Title)
+	if arrival.UploaderLabel != "" {
+		message += fmt.Sprintf(" — from %q (self-declared)", arrival.UploaderLabel)
+	}
 
-		// An absolute link needs PUBLIC_BASE_URL: a background dispatch has no
-		// browser origin to compose one from, so omit rather than guess.
-		if base := config.PublicBaseURL(); base != "" {
-			message += "\n" + base + "/shares/" + share.ID
-		}
+	// An absolute link needs PUBLIC_BASE_URL: a background dispatch has no
+	// browser origin to compose one from, so omit rather than guess.
+	if base := s.config.PublicBaseURL; base != "" {
+		message += "\n" + string(base) + "/shares/" + share.ID
+	}
 
-		if err := s.send(share.NotifyURL, message); err != nil {
-			slog.Warn("notification failed", "share", share.ID, "error", err)
-			_ = s.shares.SetNotifyError(share.ID, err.Error())
-			return
-		}
-		_ = s.shares.SetNotifyError(share.ID, "")
-	}()
+	if err := s.send(share.NotifyURL, message); err != nil {
+		return errors.Join(err, s.shares.SetNotifyError(share.ID, err.Error()))
+	}
+	return s.shares.SetNotifyError(share.ID, "")
 }
 
 func (s *NotifyService) send(rawURL, message string) error {

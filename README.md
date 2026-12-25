@@ -48,6 +48,11 @@ Where the limit cannot be raised — Cloudflare caps request bodies at 100MB bel
 | `SHARE_GRACE_PERIOD` | `168h` | How long files survive after a share expires, so a share can still be extended |
 | `ABANDONED_UPLOAD_AFTER` | `48h` | When an unfinished upload is discarded |
 | `SWEEP_INTERVAL` | `1h` | How often cleanup runs |
+| `WEB_TRUSTED_PROXIES` | — | Addresses of your reverse proxies, e.g. `172.18.0.0/16`. Set it if a proxy changes the `Host` header, or if the log asks for it |
+| `WEB_ORIGINS` | — | Other origins of the web app, separated by commas. Set it if a proxy changes `Host` without `X-Forwarded-Host`, and a sign-in fails with `cross_origin` |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+A value that dropla cannot read stops the start with a message. `dropla config` shows all variables and their values.
 
 Point `DATABASE_DIR` and `UPLOAD_DIR` at separate volumes if you want the files on different storage from the database.
 
