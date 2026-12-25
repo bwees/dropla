@@ -204,6 +204,11 @@ export class UploadBatch {
 					resolve();
 				},
 				onError: (error) => {
+					// tus does not try again while the browser is offline.
+					if (!navigator.onLine) {
+						window.addEventListener('online', () => upload.start(), { once: true });
+						return;
+					}
 					item.status = 'error';
 					item.error = readableTusError(error);
 					item.resetRate();
