@@ -13,6 +13,8 @@ import (
 	"github.com/bwees/gusset/web"
 )
 
+const defaultPort = 3000
+
 type Config struct {
 	Web           web.Config `envPrefix:"WEB_"`
 	WebStaticPath string     `env:"WEB_STATIC_PATH"`
@@ -71,6 +73,7 @@ func (c Config) Uploads() uploads.Config {
 // Host header hides that such a page and the API have the same origin.
 func (c Config) PublicWeb() web.Config {
 	out := c.Web
+	out.Port = defaultPort
 	if origin := c.PublicBaseURL.origin(); origin != "" {
 		out.Origins = append(slices.Clone(out.Origins), origin)
 	}

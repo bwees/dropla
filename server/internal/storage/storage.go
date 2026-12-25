@@ -59,10 +59,6 @@ func (s *Storage) Commit(src, shareID, fileID string) error {
 		return err
 	}
 
-	if err := os.Chmod(src, blobPermissions); err != nil {
-		return err
-	}
-
 	dst := s.Path(shareID, fileID)
 	if err := os.Link(src, dst); err == nil || errors.Is(err, fs.ErrExist) {
 		return nil
