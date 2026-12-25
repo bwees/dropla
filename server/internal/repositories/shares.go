@@ -209,9 +209,13 @@ func (r *SharesRepository) CreatePendingUpload(p *models.PendingUpload) error {
 func (r *SharesRepository) CreatePendingUploadOfDrop(p *models.PendingUpload) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var used []string
-		err := tx.Raw(`SELECT share_id FROM pending_upload WHERE new_share AND owner_id = @owner AND upload_session_id = @session
-			UNION SELECT share.id FROM share JOIN share_file ON share_file.share_id = share.id
-			WHERE share.owner_id = @owner AND share_file.upload_session_id = @session`,
+		err := tx.Raw(`SELECT share_id FROM (
+				SELECT share_id, created_at AS since FROM pending_upload
+				WHERE new_share AND owner_id = @owner AND upload_session_id = @session
+				UNION ALL
+				SELECT share.id, share_file.uploaded_at FROM share JOIN share_file ON share_file.share_id = share.id
+				WHERE share.owner_id = @owner AND share_file.upload_session_id = @session
+			) ORDER BY since LIMIT 1`,
 			sql.Named("owner", p.OwnerID), sql.Named("session", p.UploadSessionID)).Scan(&used).Error
 		if err != nil {
 			return err
