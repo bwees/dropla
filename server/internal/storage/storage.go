@@ -21,6 +21,7 @@ const (
 	oldPartsDir = "incoming"
 
 	blobPermissions = 0o644
+	partSuffix      = ".part" // of a copy that is not complete
 )
 
 type Storage struct {
@@ -82,7 +83,7 @@ func copyFile(src, dst string) error {
 	}
 	defer in.Close()
 
-	part := dst + ".part"
+	part := dst + partSuffix
 	out, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, blobPermissions)
 	if err != nil {
 		return err
@@ -124,8 +125,10 @@ func (s *Storage) Open(shareID, fileID string) (*os.File, error) {
 }
 
 func (s *Storage) Remove(shareID, fileID string) error {
-	if err := os.Remove(s.Path(shareID, fileID)); err != nil && !os.IsNotExist(err) {
-		return err
+	for _, name := range []string{s.Path(shareID, fileID), s.Path(shareID, fileID) + partSuffix} {
+		if err := os.Remove(name); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	return nil
 }

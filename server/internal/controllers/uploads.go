@@ -73,7 +73,8 @@ func (c *UploadsController) start(_ context.Context, in startUploadInput) (model
 	if err := authorise(in, &upload); err != nil {
 		return models.PendingUpload{}, err
 	}
-	return upload, c.svc.Reserve(&upload)
+	err := c.svc.Reserve(&upload)
+	return upload, err
 }
 
 func (c *UploadsController) intoShare(in startUploadInput, upload *models.PendingUpload) error {
@@ -110,6 +111,7 @@ func (c *UploadsController) intoNewShare(in startUploadInput, upload *models.Pen
 	}
 	upload.OwnerID = in.User.ID
 	upload.ByOwner = true
+	upload.NewShare = true
 	upload.NewShareTitle = truncate(in.Title, maxShareTitle)
 	return c.svc.CheckOwnerUploadAllowed(in.User.ID, upload.DeclaredSize)
 }

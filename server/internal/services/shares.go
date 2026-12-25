@@ -425,50 +425,49 @@ func (s *SharesService) RemainingQuota(share *models.Share) (int64, error) {
 	return 0, nil
 }
 
+// Reserve gives each file of a drop the same Share ID, so the primary key permits only
+// one Share.
 func (s *SharesService) Reserve(upload *models.PendingUpload) error {
+	if upload.NewShare {
+		upload.ShareID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(upload.OwnerID+"/"+upload.UploadSessionID)).String()
+	}
 	return s.shares.CreatePendingUpload(upload)
 }
 
 // CancelUpload also runs for an upload that is saved, if the process stopped
-// immediately after that. The reservation is then already gone.
+// immediately after that. The file then stays.
 func (s *SharesService) CancelUpload(_ context.Context, upload models.PendingUpload) error {
+	saved, err := s.shares.GetFile(upload.ShareID, upload.ID)
+	if err != nil || saved != nil {
+		return err
+	}
+	if err := s.storage.Remove(upload.ShareID, upload.ID); err != nil {
+		return err
+	}
 	return s.shares.DeletePendingUpload(upload.ID)
 }
 
 // SaveUpload puts a complete upload into its Share. It can run again for the same
 // upload, and at the same time for two files of one drop.
 func (s *SharesService) SaveUpload(ctx context.Context, upload models.PendingUpload, path string) error {
-	var created *models.Share
-	if upload.ShareID == "" {
-		created = shareOfDrop(upload)
-		upload.ShareID = created.ID
-	}
 	if err := s.storage.Commit(path, upload.ShareID, upload.ID); err != nil {
 		return err
 	}
-	return s.save(ctx, created, upload)
+	return s.SaveStored(ctx, upload)
 }
 
 // SaveStored records a file whose blob is already in its Share.
 func (s *SharesService) SaveStored(ctx context.Context, upload models.PendingUpload) error {
-	return s.save(ctx, nil, upload)
-}
-
-func (s *SharesService) save(ctx context.Context, created *models.Share, upload models.PendingUpload) error {
-	saved, err := s.shares.SaveFile(created, fileOf(upload))
+	var created *models.Share
+	if upload.NewShare {
+		created = newShare(upload.OwnerID, dtos.CreateShareDto{Title: upload.NewShareTitle, Mode: models.ShareModeSend})
+		created.ID = upload.ShareID
+	}
+	saved, err := s.shares.SaveFile(upload, created, fileOf(upload))
 	if err != nil || saved {
 		return err
 	}
-	return errors.Join(ErrShareNotFound, s.storage.RemoveShare(upload.ShareID), s.CancelUpload(ctx, upload))
-}
-
-// shareOfDrop is the Share for files that started without one, so that a Share only
-// ever exists once a file has actually arrived. Each file of a drop gets the same
-// ID, so the primary key permits only one Share.
-func shareOfDrop(upload models.PendingUpload) *models.Share {
-	share := newShare(upload.OwnerID, dtos.CreateShareDto{Title: upload.NewShareTitle, Mode: models.ShareModeSend})
-	share.ID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(upload.OwnerID+"/"+upload.UploadSessionID)).String()
-	return share
+	return errors.Join(ErrShareNotFound, s.CancelUpload(ctx, upload))
 }
 
 func fileOf(upload models.PendingUpload) *models.ShareFile {

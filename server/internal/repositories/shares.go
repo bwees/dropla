@@ -65,24 +65,34 @@ func (r *SharesRepository) IncrementDownloads(id string) error {
 		UpdateColumn("downloads", gorm.Expr("downloads + 1")).Error
 }
 
-// SaveFile adds a file and ends its reservation. newShare is nil for a Share that
-// exists, and false is the answer if that one is gone. A second call for the same
-// file or the same Share keeps the rows of the first one.
-func (r *SharesRepository) SaveFile(newShare *models.Share, f *models.ShareFile) (bool, error) {
+// SaveFile adds the file of an upload and ends its reservation. It answers false if
+// the upload is cancelled or its Share is deleted. A second call changes nothing.
+// newShare is nil for an upload into a Share that exists.
+func (r *SharesRepository) SaveFile(upload models.PendingUpload, newShare *models.Share, f *models.ShareFile) (bool, error) {
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		once := clause.OnConflict{DoNothing: true}
+		err := tx.Take(&models.ShareFile{}, "id = ?", f.ID).Error
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		reservation := tx.Delete(&models.PendingUpload{}, "id = ?", upload.ID)
+		if reservation.Error != nil {
+			return reservation.Error
+		}
+		// The start of a second server deletes the reservation of a single request.
+		if reservation.RowsAffected == 0 && upload.Resumable {
+			return gorm.ErrRecordNotFound
+		}
+
 		if newShare != nil {
-			if err := tx.Clauses(once).Create(newShare).Error; err != nil {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(newShare).Error; err != nil {
 				return err
 			}
 		}
 		if err := tx.Take(&models.Share{}, "id = ?", f.ShareID).Error; err != nil {
 			return err
 		}
-		if err := tx.Clauses(once).Create(f).Error; err != nil {
-			return err
-		}
-		return tx.Delete(&models.PendingUpload{}, "id = ?", f.ID).Error
+		return tx.Create(f).Error
 	})
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return false, nil

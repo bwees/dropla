@@ -10,7 +10,6 @@ import (
 	"app/internal/config"
 	"app/internal/database"
 	"app/internal/database/models"
-	"app/internal/dtos"
 	"app/internal/repositories"
 	"app/internal/storage"
 
@@ -56,7 +55,7 @@ func upload(t *testing.T, svc *SharesService, u models.PendingUpload) (models.Pe
 // The point of deferring: a drop whose files never arrive must leave no Share.
 func TestNoShareExistsUntilAFileLands(t *testing.T) {
 	svc, user := newSharesService(t)
-	u, _ := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop"})
+	u, _ := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
 
 	if shares, err := svc.List(user.ID); err != nil || len(shares) != 0 {
 		t.Fatalf("expected no share while the upload is in flight, got %d (err %v)", len(shares), err)
@@ -77,7 +76,7 @@ func TestFilesOfOneDropMakeOneShare(t *testing.T) {
 
 	var running sync.WaitGroup
 	for range files {
-		u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShareTitle: "8 files"})
+		u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true, NewShareTitle: "8 files"})
 		running.Go(func() {
 			if err := svc.SaveUpload(t.Context(), u, path); err != nil {
 				t.Errorf("save: %v", err)
@@ -108,8 +107,8 @@ func TestFilesOfOneDropMakeOneShare(t *testing.T) {
 // it. The browser then continues, so gusset must still find the bytes.
 func TestAnUploadContinuesAfterACrashInSave(t *testing.T) {
 	svc, user := newSharesService(t)
-	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop"})
-	if err := svc.storage.Commit(path, shareOfDrop(u).ID, u.ID); err != nil {
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
+	if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 
@@ -128,7 +127,7 @@ func TestAnUploadContinuesAfterACrashInSave(t *testing.T) {
 // A file that cannot move must leave nothing, so that the next attempt starts clean.
 func TestAFailedMoveLeavesNoShare(t *testing.T) {
 	svc, user := newSharesService(t)
-	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop"})
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
@@ -141,24 +140,74 @@ func TestAFailedMoveLeavesNoShare(t *testing.T) {
 	}
 }
 
-func TestAnUploadIntoADeletedShareGivesItsSpaceBack(t *testing.T) {
-	svc, user := newSharesService(t)
-	box, err := svc.Create(user.ID, dtos.CreateShareDto{Title: "Bids", Mode: models.ShareModeUploadBox})
-	if err != nil {
-		t.Fatalf("create: %v", err)
+// The Owner can delete the Share at each moment of the last upload into it.
+func TestADeletedShareStaysDeleted(t *testing.T) {
+	inStorage := func(t *testing.T, svc *SharesService, u models.PendingUpload, path string) {
+		if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
 	}
-	if err := svc.Delete(user.ID, box.ID); err != nil {
-		t.Fatalf("delete: %v", err)
-	}
-	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, ShareID: box.ID, UploadSessionID: "drop"})
+	for name, before := range map[string]func(*testing.T, *SharesService, models.PendingUpload, string){
+		"before the save":                   func(*testing.T, *SharesService, models.PendingUpload, string) {},
+		"between the file and the database": inStorage,
+		"after a save that gusset does not know": func(t *testing.T, svc *SharesService, u models.PendingUpload, path string) {
+			inStorage(t, svc, u, path)
+			if err := svc.SaveStored(t.Context(), u); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, user := newSharesService(t)
+			drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
+			first, firstPath := upload(t, svc, drop)
+			if err := svc.SaveUpload(t.Context(), first, firstPath); err != nil {
+				t.Fatalf("save the first file: %v", err)
+			}
+			last, path := upload(t, svc, drop)
+			before(t, svc, last, path)
+			if err := svc.Delete(user.ID, last.ShareID); err != nil {
+				t.Fatalf("delete: %v", err)
+			}
 
-	if err := svc.SaveUpload(t.Context(), u, path); !errors.Is(err, ErrShareNotFound) {
-		t.Fatalf("expected ErrShareNotFound, got %v", err)
+			if err := svc.SaveUpload(t.Context(), last, path); !errors.Is(err, ErrShareNotFound) {
+				t.Errorf("expected ErrShareNotFound, got %v", err)
+			}
+			if shares, err := svc.List(user.ID); err != nil || len(shares) != 0 {
+				t.Errorf("the share is back: %+v (err %v)", shares, err)
+			}
+			if used, err := svc.shares.OwnerUsage(user.ID); err != nil || used != 0 {
+				t.Errorf("the reservation is still there: %d bytes (err %v)", used, err)
+			}
+			if _, err := os.Stat(svc.storage.Path(last.ShareID, last.ID)); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the file is still on the disk (err %v)", err)
+			}
+		})
 	}
-	if used, err := svc.shares.OwnerUsage(user.ID); err != nil || used != 0 {
-		t.Fatalf("the reservation is still there: %d bytes (err %v)", used, err)
-	}
-	if _, err := os.Stat(svc.storage.ShareDir(box.ID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("the folder of the deleted share is still there (err %v)", err)
+}
+
+// gusset also cancels an upload whose save it does not know.
+func TestACancelRemovesOnlyAnUnsavedFile(t *testing.T) {
+	svc, user := newSharesService(t)
+	u, path := upload(t, svc, models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true})
+	blob := svc.storage.Path(u.ShareID, u.ID)
+
+	for _, save := range []bool{true, false} {
+		if err := svc.storage.Commit(path, u.ShareID, u.ID); err != nil {
+			t.Fatalf("commit: %v", err)
+		}
+		if save {
+			if err := svc.SaveStored(t.Context(), u); err != nil {
+				t.Fatalf("save: %v", err)
+			}
+		} else if err := svc.shares.Delete(u.ShareID); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		if err := svc.CancelUpload(t.Context(), u); err != nil {
+			t.Fatalf("cancel: %v", err)
+		}
+		if _, err := os.Stat(blob); (err == nil) != save {
+			t.Errorf("saved: %v, and the file: %v", save, err)
+		}
 	}
 }

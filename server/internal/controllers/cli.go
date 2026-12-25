@@ -259,7 +259,6 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 	}
 
 	if limit >= 0 && written > limit {
-		_ = c.storage.Remove(share.ID, pending.ID)
 		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusRequestEntityTooLarge,
 			"upload refused: it would exceed the available space")
@@ -268,7 +267,6 @@ func (c *CliController) store(w http.ResponseWriter, r *http.Request, share *mod
 
 	pending.DeclaredSize = written
 	if err := c.shares.SaveStored(r.Context(), pending); err != nil {
-		_ = c.storage.Remove(share.ID, pending.ID)
 		_ = c.shares.CancelUpload(r.Context(), pending)
 		c.fail(w, r, http.StatusInternalServerError, err.Error())
 		return false

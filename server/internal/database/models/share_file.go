@@ -43,13 +43,14 @@ func (ShareFile) TableName() string { return "share_file" }
 // on disk. It is also the trusted server-side binding from an upload to its target
 // Share. Its ID becomes the ID of the file.
 //
-// ShareID is empty for an upload that has no Share yet: an Owner dropping files
-// to send creates one when the first file lands, so a drop where every file
-// fails leaves nothing behind. NewShareTitle carries the title to give it.
+// NewShare is for an Owner dropping files to send: the first file that lands creates
+// the Share, so a drop where every file fails leaves nothing behind. ShareID is set
+// before that, so that the deletion of the Share also ends its other uploads.
 type PendingUpload struct {
 	ID              string `gorm:"primaryKey" json:"id"`
 	OwnerID         string `gorm:"index;not null" json:"ownerId"`
 	ShareID         string `gorm:"index;not null" json:"shareId"`
+	NewShare        bool   `gorm:"not null;default:false" json:"newShare"`
 	NewShareTitle   string `json:"newShareTitle"`
 	DeclaredSize    int64  `gorm:"not null" json:"declaredSize"`
 	UploadSessionID string `gorm:"index" json:"uploadSessionId"`
