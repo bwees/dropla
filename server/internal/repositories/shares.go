@@ -1,6 +1,7 @@
 package repositories
 
 import (
+	"database/sql"
 	"errors"
 	"time"
 
@@ -200,6 +201,26 @@ func (r *SharesRepository) UsageByOwner() ([]OwnerUsageRow, error) {
 
 func (r *SharesRepository) CreatePendingUpload(p *models.PendingUpload) error {
 	return r.db.Create(p).Error
+}
+
+// CreatePendingUploadOfDrop replaces the ShareID with the one that the other files of
+// the drop have, so that the primary key permits only one Share. After the deletion of
+// that Share, the drop gets a new ID, because the old folder can still be in deletion.
+func (r *SharesRepository) CreatePendingUploadOfDrop(p *models.PendingUpload) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var used []string
+		err := tx.Raw(`SELECT share_id FROM pending_upload WHERE new_share AND owner_id = @owner AND upload_session_id = @session
+			UNION SELECT share.id FROM share JOIN share_file ON share_file.share_id = share.id
+			WHERE share.owner_id = @owner AND share_file.upload_session_id = @session`,
+			sql.Named("owner", p.OwnerID), sql.Named("session", p.UploadSessionID)).Scan(&used).Error
+		if err != nil {
+			return err
+		}
+		if len(used) > 0 {
+			p.ShareID = used[0]
+		}
+		return tx.Create(p).Error
+	})
 }
 
 func (r *SharesRepository) DeletePendingUpload(id string) error {

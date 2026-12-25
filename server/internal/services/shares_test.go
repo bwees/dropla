@@ -186,6 +186,30 @@ func TestADeletedShareStaysDeleted(t *testing.T) {
 	}
 }
 
+// The removal of a folder can take longer than the next upload of the same drop.
+func TestADeletionDoesNotTouchTheNextShareOfADrop(t *testing.T) {
+	svc, user := newSharesService(t)
+	drop := models.PendingUpload{OwnerID: user.ID, UploadSessionID: "drop", NewShare: true}
+	first, path := upload(t, svc, drop)
+	if err := svc.SaveUpload(t.Context(), first, path); err != nil {
+		t.Fatalf("save the first file: %v", err)
+	}
+	if err := svc.shares.Delete(first.ShareID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	next, path := upload(t, svc, drop)
+	if err := svc.SaveUpload(t.Context(), next, path); err != nil {
+		t.Fatalf("save the next file: %v", err)
+	}
+	if err := svc.storage.RemoveShare(first.ShareID); err != nil {
+		t.Fatalf("remove the folder: %v", err)
+	}
+
+	if _, err := os.Stat(svc.storage.Path(next.ShareID, next.ID)); err != nil {
+		t.Errorf("the next file is gone: %v", err)
+	}
+}
+
 // gusset also cancels an upload whose save it does not know.
 func TestACancelRemovesOnlyAnUnsavedFile(t *testing.T) {
 	svc, user := newSharesService(t)

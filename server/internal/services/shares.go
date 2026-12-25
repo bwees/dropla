@@ -17,7 +17,6 @@ import (
 	"app/internal/tokens"
 
 	"github.com/bwees/gusset"
-	"github.com/google/uuid"
 )
 
 type SharesService struct {
@@ -425,11 +424,10 @@ func (s *SharesService) RemainingQuota(share *models.Share) (int64, error) {
 	return 0, nil
 }
 
-// Reserve gives each file of a drop the same Share ID, so the primary key permits only
-// one Share.
 func (s *SharesService) Reserve(upload *models.PendingUpload) error {
 	if upload.NewShare {
-		upload.ShareID = uuid.NewSHA1(uuid.NameSpaceOID, []byte(upload.OwnerID+"/"+upload.UploadSessionID)).String()
+		upload.ShareID = uuidString()
+		return s.shares.CreatePendingUploadOfDrop(upload)
 	}
 	return s.shares.CreatePendingUpload(upload)
 }
