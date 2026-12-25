@@ -61,6 +61,11 @@ func (r *UsersRepository) UpdatePassword(id, hash string) error {
 	return r.db.Model(&models.User{}).Where("id = ?", id).Update("password_hash", hash).Error
 }
 
+// UpgradePassword keeps a password that somebody set after the caller read old.
+func (r *UsersRepository) UpgradePassword(id, old, hash string) error {
+	return r.db.Model(&models.User{}).Where("id = ? AND password_hash = ?", id, old).Update("password_hash", hash).Error
+}
+
 func (r *UsersRepository) UpdateQuota(id string, quota *int64) error {
 	return r.db.Model(&models.User{}).Where("id = ?", id).Update("quota_bytes", quota).Error
 }

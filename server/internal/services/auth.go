@@ -107,7 +107,7 @@ func (s *AuthService) Login(ctx context.Context, dto dtos.LoginDto) (*models.Use
 		return nil, "", ErrInvalidCredentials
 	}
 	if secret.IsOldPassword(user.PasswordHash) {
-		if err := s.users.UpdatePassword(user.ID, secret.HashPassword(dto.Password)); err != nil {
+		if err := s.users.UpgradePassword(user.ID, user.PasswordHash, secret.HashPassword(dto.Password)); err != nil {
 			return nil, "", err
 		}
 	}
