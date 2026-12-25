@@ -1,8 +1,6 @@
 package main
 
 import (
-	"os"
-
 	"app/internal/config"
 	"app/internal/controllers"
 	"app/internal/database"
@@ -15,12 +13,6 @@ import (
 	"github.com/bwees/gusset/session"
 	"github.com/bwees/gusset/uploads"
 	"github.com/bwees/gusset/web"
-)
-
-// gusset listens on 8080 without PORT, and dropla always had a different default.
-const (
-	portVariable = "PORT"
-	defaultPort  = "3000"
 )
 
 const (
@@ -79,11 +71,4 @@ func New(c config.Config) gusset.App {
 	}
 }
 
-func main() {
-	if os.Getenv(portVariable) == "" {
-		if err := os.Setenv(portVariable, defaultPort); err != nil {
-			panic(err)
-		}
-	}
-	gusset.Main(New)
-}
+func main() { gusset.Main(New) }
